@@ -438,7 +438,8 @@ def evaluate_views(files, labels):
     return out
 
 
-def run(items, target, universe, labels=None, protections_path=None, below_limit=None, protect_v2=False):
+def run(items, target, universe, labels=None, protections_path=None, below_limit=None, protect_v2=False,
+        feedback=None):
     """items: all findings of the run. universe: every file path to give a verdict (read by
     discovery, or with a finding, or labeled). Returns the dict stored in meta["combine"]."""
     target = Path(target)
@@ -460,6 +461,23 @@ def run(items, target, universe, labels=None, protections_path=None, below_limit
     by_path = {}
     for it in items:
         by_path.setdefault(it["path"], []).append(it)
+    # --use-feedback: findings that a human marked false (same key) are taken out of the verdict
+    # calculation. They are never deleted: they stay in items, with it["feedback"] set.
+    marked, fb_conflicts = {}, 0
+    if feedback is not None:
+        for path, its in list(by_path.items()):
+            keep = []
+            for it in its:
+                m = feedback.match(target, it)
+                if m and m[0] == "false":
+                    it["feedback"] = {"answer": "false", "date": m[1].get("time", "")}
+                    marked.setdefault(path, []).append(it)
+                    continue
+                if m and m[0] == "conflict":
+                    it["feedback"] = {"answer": "conflict", "date": ""}
+                    fb_conflicts += 1
+                keep.append(it)
+            by_path[path] = keep
     files = {}
     for path in sorted(set(universe) | set(by_path)):
         try:
@@ -467,23 +485,38 @@ def run(items, target, universe, labels=None, protections_path=None, below_limit
         except OSError:
             lines = []
         files[path] = classify_file(path, by_path.get(path, []), lines, eligible, others, v2)
+        for it in marked.get(path, []):
+            files[path]["notes"].append(f"line {it['line']}: marked false by a human on {it['feedback']['date']} "
+                                        "(feedback); not counted")
+        if marked.get(path) and files[path]["verdict"] == "CLEAN":
+            first = marked[path][0]
+            files[path] = {"verdict": "KNOWN_FALSE", "source": "human feedback", "line": first["line"],
+                           "evidence": _short((first.get("review") or {}).get("evidence") or ""),
+                           "notes": files[path]["notes"],
+                           "findings": [{"id": i["id"], "line": i["line"], "from": "LLM" if _is_llm(i) else "scanner",
+                                         "verdict": i["review"]["verdict"]} for i in marked[path]]}
         if files[path]["verdict"] == "CLEAN" and below_limit and path in below_limit:
             files[path]["notes"].append(f"yes/no score {below_limit[path]:.2f} was below the limit "
                                         "(a low score does not prove the file is safe)")
     counts = {v: 0 for v in VERDICTS}
+    if feedback is not None:
+        counts["KNOWN_FALSE"] = 0   # only present when --use-feedback is on, so other runs are unchanged
     for f in files.values():
         counts[f["verdict"]] += 1
     result = {"counts": counts, "files": files, "warning": warning,
               "protections": {"eligible": len(eligible), "not_used": len(others)}}
     if protect_v2:
         result["protect_v2"] = v2 is not None
+    if feedback is not None:
+        result["feedback"] = {"records": len(feedback), "lowered_findings": sum(len(v) for v in marked.values()),
+                              "conflicts": fb_conflicts}
     result["evaluation"] = evaluate_views(files, labels) if labels else None
     return result
 
 
 # ---------------------------------------------------------------- replay (--from-run)
 
-def replay(run_dir, target, labels_path=None, protections_path=None, protect_v2=False, out_dir=None):
+def replay(run_dir, target, labels_path=None, protections_path=None, protect_v2=False, out_dir=None, feedback=None):
     """Recompute the verdicts of a stored run. Reads only <run_dir>/findings.json (no scanner, no LLM, no
     Ollama). The protection_check blocks of the old run are dropped and made again. If out_dir is given,
     writes combine_replay.json, findings_replay.json and report_replay.md there. -> the combine result."""
@@ -493,13 +526,14 @@ def replay(run_dir, target, labels_path=None, protections_path=None, protect_v2=
     items = copy.deepcopy(data["findings"])
     for it in items:
         it.pop("protection_check", None)
+        it.pop("feedback", None)
     disc = (data.get("meta") or {}).get("discovery") or {}
     labels = None
     if labels_path and Path(labels_path).exists():
         labels = evaluate.load_labels(labels_path)
     universe = set(disc.get("read_files", [])) | {p for p, v in (labels or {}).items() if v is not None}
     res = run(items, target, universe, labels=labels, protections_path=protections_path,
-              below_limit=disc.get("below_limit"), protect_v2=protect_v2)
+              below_limit=disc.get("below_limit"), protect_v2=protect_v2, feedback=feedback)
     if out_dir:
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
@@ -517,9 +551,9 @@ def render_md(res):
           "the v1 review (see RESULTS.md). Nothing was deleted: every finding is still listed below.", ""]
     if res.get("warning"):
         md += [f"> **Warning:** {res['warning']}", ""]
-    md += ["| Verdict | Files |", "|---|---|"] + [f"| {v} | {res['counts'][v]} |" for v in VERDICTS] + [""]
+    md += ["| Verdict | Files |", "|---|---|"] + [f"| {v} | {n} |" for v, n in res["counts"].items()] + [""]
     rows = [(p, f) for p, f in res["files"].items() if f["verdict"] != "CLEAN"]
-    order = {v: i for i, v in enumerate(VERDICTS)}
+    order = {v: i for i, v in enumerate(VERDICTS + ("KNOWN_FALSE",))}
     rows.sort(key=lambda r: (order[r[1]["verdict"]], r[0]))
     if rows:
         md += ["| File | Verdict | Source | Line | Evidence |", "|---|---|---|---|---|"]
@@ -531,6 +565,9 @@ def render_md(res):
     if notes:
         md += ["Notes:", ""] + [f"- `{p}`: {n}" for p, n in notes] + [""]
     md.append("SCANNER_DISMISSED, SCANNER_UNCERTAIN, REVIEW_LOW and CLEAN files are not counted as vulnerable.")
+    if "KNOWN_FALSE" in res["counts"]:
+        md.append("KNOWN_FALSE: every finding in the file matches a pattern that a human marked false (--use-feedback). "
+                  "Not counted, nothing deleted.")
     md.append("")
     ev = res.get("evaluation")
     if ev:

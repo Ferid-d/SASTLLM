@@ -33,3 +33,6 @@ CLEANUP.md
 .env
 *.pem
 *.key
+# human feedback answers (local only, can contain code from scanned projects)
+.sastllm/
+feedback*.jsonl

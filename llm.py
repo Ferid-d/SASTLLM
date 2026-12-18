@@ -582,7 +582,18 @@ def snippet_for_report(target, path, line, context=3):
 
 # ------------------------------------------------------------ prompt + parse
 
-def build_messages(finding, ctx):
+def examples_block(examples):
+    """Text for the review prompt: code examples that a human confirmed as real bugs (feedback.py).
+    Empty string when there are none, so the prompt is then exactly the same as without feedback."""
+    if not examples:
+        return ""
+    parts = ["Examples checked by a human (they are NOT about this file; they only show real bugs of this class):"]
+    for i, ex in enumerate(examples, 1):
+        parts.append(f"Example {i} (confirmed vulnerable, {ex['class']}):\n{ex['snippet']}")
+    return "\n" + "\n\n".join(parts) + "\n"
+
+
+def build_messages(finding, ctx, examples=None):
     messages = "\n".join(f"- {m[:600]}" for m in finding["messages"])
     bug_class, checklist = checklist_for_cwe(finding.get("cwe"))
     scanner_meta = (
@@ -597,7 +608,7 @@ def build_messages(finding, ctx):
         f"Found by: {', '.join(finding['tools'])}\n"
         f"{scanner_meta}\n"
         f"Scanner messages (may be wrong):\n{messages}\n"
-        f"{checklist_block}\n"
+        f"{checklist_block}{examples_block(examples)}\n"
         f"Imports in this file:\n{ctx['imports']}\n\n"
         f"Code (the reported line is marked with >>):\n{ctx['code']}\n"
         f"{ctx.get('included', '')}"
@@ -1028,7 +1039,7 @@ def _ask_review(finding, ctx, messages, base_url, model, timeout, cache, check):
 
 
 def review_finding(finding, target, base_url, model, timeout, cache, strip=False,
-                   evidence_check=True, fallback_model=""):
+                   evidence_check=True, fallback_model="", examples=None):
     """Ask the local model about one finding. Never raises: errors become UNCERTAIN.
 
     With evidence_check=False the model's verdict is returned as it is; the caller then
@@ -1040,13 +1051,13 @@ def review_finding(finding, target, base_url, model, timeout, cache, strip=False
     ctx = get_context(target, finding["path"], finding["line"], strip=strip)
     if ctx is None:
         return _failed_review("The source file could not be read, so the model was not asked.")
-    messages = build_messages(finding, ctx)
+    messages = build_messages(finding, ctx, examples)
     size_note = ""
     if _prompt_chars(messages) > MAX_PROMPT_CHARS:
         # Too long for the context window: Ollama would silently cut the start of the
         # prompt (the instructions). Send the smaller context instead of the whole file.
         ctx = get_context(target, finding["path"], finding["line"], strip=strip, compact=True)
-        messages = build_messages(finding, ctx)
+        messages = build_messages(finding, ctx, examples)
         size_note = ("The whole file was too long for the model, so only the code around the "
                      "finding and the user-input lines were sent.")
 

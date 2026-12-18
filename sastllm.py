@@ -14,6 +14,7 @@ from pathlib import Path
 import discovery
 import combine
 import evaluate
+import feedback
 import llm
 import report
 import scanners
@@ -73,6 +74,13 @@ def parse_args():
                    help="with --combine or --from-run: extra protection checks (real line, wrapper functions, "
                         "query builds, constant-path redirects; see RESULTS.md). Can only lower LLM-only "
                         "findings from REVIEW to REVIEW_LOW. Off by default")
+    p.add_argument("--use-feedback", action="store_true",
+                   help="use the local feedback file (python3 sastllm.py feedback OUT_FOLDER): findings that match "
+                        "a pattern a human marked false are not counted (with --combine or --from-run: file verdict "
+                        "KNOWN_FALSE, nothing deleted), and up to 3 human-confirmed examples are added to the "
+                        "scanner-finding review prompt. Off by default; with it off nothing changes")
+    p.add_argument("--feedback-file", default=feedback.DEFAULT_FILE,
+                   help=f"feedback file for --use-feedback (default {feedback.DEFAULT_FILE})")
     p.add_argument("--from-run", default=None, metavar="FOLDER",
                    help="recompute the --combine verdicts from the findings.json of an earlier run in FOLDER. "
                         "Runs no scanner and no LLM; writes combine_replay.json, findings_replay.json and "
@@ -188,6 +196,8 @@ def fail(message):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "feedback":
+        sys.exit(feedback.main(sys.argv[2:]))
     args = parse_args()
     start = time.time()
 
@@ -231,8 +241,11 @@ def main():
     labels_warning = labels_mismatch(labels_path, target) if labels_path else None
     if labels_warning:
         print(f"Warning: {labels_warning}", file=sys.stderr)
+    fb = feedback.Feedback(args.feedback_file) if args.use_feedback else None
+    if fb is not None:
+        print(f"Feedback: {len(fb)} human answer(s) from {fb.path} (stays on this machine).")
     if args.from_run:
-        replay_run(args, target, labels_path)
+        replay_run(args, target, labels_path, fb)
         return
 
     # Semgrep rules: offline by default. Never fall back to "auto" silently.
@@ -381,10 +394,11 @@ def main():
                     # Both models answer first, without the evidence check, so that every
                     # finding the first model marked FALSE_POSITIVE still goes to the second
                     # model. The evidence check runs after the second opinion.
+                    ex = fb.examples(it) if fb is not None else None
                     it["review"] = llm.review_finding(it, target, args.ollama_url, args.model,
                                                       args.llm_timeout, cache, strip=args.strip_comments,
                                                       evidence_check=False,
-                                                      fallback_model=args.fallback_model)
+                                                      fallback_model=args.fallback_model, examples=ex)
                     first_verdict = it["review"]["verdict"]
                     need_second = args.second_opinion_model and (
                         args.second_opinion == "all" or first_verdict == "FALSE_POSITIVE"
@@ -393,7 +407,7 @@ def main():
                     if need_second:
                         second = llm.review_finding(it, target, args.ollama_url, args.second_opinion_model,
                                                      args.llm_timeout, cache, strip=args.strip_comments,
-                                                     evidence_check=False)
+                                                     evidence_check=False, examples=ex)
                     it["review"] = llm.check_finding_evidence(it["review"], it, target,
                                                               strip=args.strip_comments)
                     shown = it["review"]["verdict"]
@@ -441,7 +455,7 @@ def main():
         meta["combine"] = combine.run(items, target, universe, labels=labels,
                                       protections_path=args.protections,
                                       below_limit=disc_info.get("below_limit"),
-                                      protect_v2=args.protect_v2)
+                                      protect_v2=args.protect_v2, feedback=fb)
         if meta["combine"]["warning"]:
             warnings.append(meta["combine"]["warning"])
 
@@ -481,13 +495,13 @@ def main():
         print(f"  WARNING: {w}")
 
 
-def replay_run(args, target, labels_path):
+def replay_run(args, target, labels_path, fb=None):
     """--from-run: recompute the verdicts of an earlier run. No scanner, no LLM."""
     run_dir = Path(args.from_run).expanduser()
     if not (run_dir / "findings.json").exists():
         fail(f"--from-run: {run_dir / 'findings.json'} does not exist.")
     out_dir = Path(args.out).expanduser().resolve()
-    res = combine.replay(run_dir, target, labels_path, args.protections, args.protect_v2, out_dir)
+    res = combine.replay(run_dir, target, labels_path, args.protections, args.protect_v2, out_dir, feedback=fb)
     print(f"Replay of {run_dir} (protect-v2 {'on' if args.protect_v2 else 'off'}); nothing was scanned or sent to a model.")
     print("  Final verdict: " + " | ".join(f"{v} {res['counts'][v]}" for v in combine.VERDICTS))
     for name, e in (res["evaluation"] or {}).items():

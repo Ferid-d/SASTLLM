@@ -79,3 +79,9 @@ Verdicts:
 - `CLEAN`: nothing found. This does not prove the file is safe.
 
 Nothing is deleted. Numbers, limits and every false positive: `eval/RESULTS.md`.
+
+## Feedback (optional)
+- `python3 sastllm.py feedback OUTPUT_FOLDER` shows each finding. Type `d` (true bug), `y` (false positive), `s` (skip) or `q` (quit).
+- Answers are saved only on your machine, in `~/.sastllm/feedback.jsonl`. Only your answers count as labels, never model text.
+- Add `--use-feedback` to a later scan. A finding with the same code pattern as one you marked false gets the verdict `KNOWN_FALSE`. Nothing is deleted.
+- The same flag adds up to 3 examples you confirmed as real bugs to the review prompt. It is off by default; without it nothing changes.
