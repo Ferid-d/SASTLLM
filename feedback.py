@@ -2,7 +2,7 @@
 
 Command:  python3 sastllm.py feedback OUTPUT_FOLDER
 It shows the findings of a finished scan one by one. You answer
-  d = true bug, y = false positive, s = skip, q = quit.
+  t = true bug, f = false positive, s = skip, q = quit.
 Every answer is added to a local file (default ~/.sastllm/feedback.jsonl, outside the repository).
 
 Rules:
@@ -27,7 +27,7 @@ import llm
 DEFAULT_FILE = "~/.sastllm/feedback.jsonl"
 MAX_EXAMPLES = 3
 EXAMPLE_CHARS = 900
-ANSWERS = {"d": "true", "y": "false"}
+ANSWERS = {"t": "true", "f": "false"}
 COUNTED_FILE_VERDICTS = ("HIGH", "REVIEW", "SCANNER_REAL")
 
 
@@ -167,12 +167,12 @@ def _is_counted(item):
 def main(argv, input_fn=input, out=print):
     import argparse
     p = argparse.ArgumentParser(prog="sastllm.py feedback",
-                                description="Answer d (true bug) / y (false positive) / s (skip) / q (quit) for the "
-                                            "findings of a finished scan. Answers are saved on this machine only.")
+                                description="Answer t (true bug) / f (false positive) / s (skip) / q (quit). Findings with the same "
+                                            "match key are one question. Answers are saved on this machine only.")
     p.add_argument("output_folder", help="the --out folder of a finished scan (findings.json inside)")
     p.add_argument("--feedback-file", default=DEFAULT_FILE, help=f"where answers are saved (default {DEFAULT_FILE})")
     p.add_argument("--all", action="store_true", help="also show findings that the scan did not count")
-    p.add_argument("--redo", action="store_true", help="ask again for findings that already have an answer")
+    p.add_argument("--redo", action="store_true", help="ask again for patterns that already have an answer")
     args = p.parse_args(argv)
 
     try:
@@ -187,49 +187,68 @@ def main(argv, input_fn=input, out=print):
     fb = Feedback(args.feedback_file)
     order = {v: i for i, v in enumerate(("HIGH", "SCANNER_REAL", "REVIEW", "REVIEW_LOW", "SCANNER_UNCERTAIN",
                                          "SCANNER_DISMISSED", "KNOWN_FALSE", "CLEAN"))}
-    todo = []
+    groups = {}   # match key -> findings with that key (one question per key)
     for it in data["findings"]:
         if not args.all and not (_is_counted(it) and file_verdicts.get(it["path"], "REVIEW") in COUNTED_FILE_VERDICTS):
             continue
         k = item_key(target, it)
         if k is None:
             continue
-        if fb.has(k[0]) and not args.redo:
-            continue
-        todo.append((order.get(file_verdicts.get(it["path"], "CLEAN"), 9), it["path"], it["line"], it, k))
+        g = groups.setdefault(k[0], {"key": k[0], "flagged": k[1], "snippet": k[2], "items": []})
+        g["items"].append(it)
+    todo = []
+    for g in groups.values():
+        old = {r["answer"] for r in fb.by_key.get(g["key"], [])}
+        g["conflict"] = len(old) > 1
+        if old and not g["conflict"] and not args.redo:
+            continue   # answered before, no conflict: not asked again
+        first = min(g["items"], key=lambda x: (order.get(file_verdicts.get(x["path"], "CLEAN"), 9), x["path"], x["line"]))
+        todo.append((order.get(file_verdicts.get(first["path"], "CLEAN"), 9), first["path"], first["line"], g))
     todo.sort(key=lambda t: t[:3])
     if not todo:
         out("Nothing to ask: no counted finding without an answer. (Use --all or --redo to see more.)")
         return 0
-    out(f"{len(todo)} finding(s) to answer. Answers are saved in {fb.path}")
-    out("d = true bug   y = false positive   s = skip   q = quit\n")
+    out(f"{len(todo)} question(s). Answers are saved in {fb.path}")
+    out("t = true bug   f = false positive   s = skip   q = quit\n")
     saved = {"true": 0, "false": 0}
-    for n, (_, _, _, it, (key, flagged, snippet)) in enumerate(todo, 1):
-        review = it.get("review") or {}
-        origin = "LLM discovery" if is_llm(it) else ", ".join(t for t in it.get("tools", []))
+    for n, (_, _, _, g) in enumerate(todo, 1):
+        its = sorted(g["items"], key=lambda x: (x["path"], x["line"]))
+        it = its[0]
+        sources = []
+        for x in its:
+            for name in (["LLM discovery"] if is_llm(x) else list(x.get("tools", []))):
+                if name not in sources:
+                    sources.append(name)
         out("=" * 72)
-        out(f"[{n}/{len(todo)}] {it['path']}:{it['line']}   class: {bug_class(it)}   found by: {origin}")
-        out(f"File verdict: {file_verdicts.get(it['path'], '-')}   Finding verdict: {review.get('verdict', '-')}")
+        out(f"[{n}/{len(todo)}] {it['path']}:{it['line']}   class: {bug_class(it)}   found by: {' + '.join(sources)}")
+        out("File verdict: " + (file_verdicts.get(it["path"]) or "-") + "   Finding verdict: "
+            + " / ".join(sorted({(x.get("review") or {}).get("verdict", "-") for x in its})))
+        if g["conflict"]:
+            out("WARNING: older answers for this same pattern conflict: "
+                + ", ".join(f"{r['answer']} ({r.get('time', '')})" for r in fb.by_key[g["key"]]) + ". Please decide again.")
         out(llm.snippet_for_report(target, it["path"], it["line"], context=5))
-        said = _norm((it.get("messages") or [""])[0] if isinstance(it.get("messages"), list) else it.get("messages"))
-        out(f"Model said (shown only, never saved as a label): {said[:300]}")
+        for x in its:
+            msgs = x.get("messages")
+            said = _norm(msgs[0] if isinstance(msgs, list) and msgs else msgs)
+            out(f"Model said (shown only, never saved as a label) [{'LLM discovery' if is_llm(x) else ', '.join(x.get('tools', []))}]: {said[:300]}")
         while True:
             try:
-                ans = input_fn("Answer [d/y/s/q]: ").strip().lower()
+                ans = input_fn("Answer [t/f/s/q]: ").strip().lower()
             except (EOFError, KeyboardInterrupt):
                 ans = "q"
-            if ans in ("d", "y", "s", "q"):
+            if ans in ANSWERS or ans in ("s", "q"):
                 break
-            out("Please type d, y, s or q.")
+            out("Please type t, f, s or q.")
         if ans == "q":
             break
         if ans == "s":
             continue
+        origins = {"discovery" if is_llm(x) else "scanner" for x in its}
         rec = {"v": 1, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "answer": ANSWERS[ans],
                "class": bug_class(it), "cwe": it.get("cwe") or [], "path": it["path"], "line": it["line"],
-               "origin": "discovery" if is_llm(it) else "scanner", "folder": Path(target).name,
-               "key": key, "flagged": flagged, "snippet": snippet,
-               "model_verdict": review.get("verdict", "")}   # audit only: never used to match or in prompts
+               "origin": "both" if len(origins) > 1 else origins.pop(), "folder": Path(target).name,
+               "key": g["key"], "flagged": g["flagged"], "snippet": g["snippet"],
+               "model_verdict": "/".join(sorted({(x.get("review") or {}).get("verdict", "") for x in its}))}   # audit only
         fb.add(rec)
         saved[rec["answer"]] += 1
     out(f"\nSaved: {saved['true']} true, {saved['false']} false. File: {fb.path}")

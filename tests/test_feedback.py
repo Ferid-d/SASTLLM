@@ -247,18 +247,63 @@ class Command(Base):
         return rc, "\n".join(lines)
 
     def test_d_y_s_q(self):
-        rc, text = self.ask(["d", "y", "q"])
+        rc, text = self.ask(["t", "f", "q"])
         self.assertEqual(rc, 0)
         recs = [json.loads(l) for l in self.fbfile.read_text().splitlines()]
         self.assertEqual([r["answer"] for r in recs], ["true", "false"])
         self.assertIn("never saved as a label", text)
+
+    def test_old_d_y_keys_are_not_accepted(self):
+        rc, text = self.ask(["d", "y", "q"])
+        self.assertIn("Please type t, f, s or q.", text)
+        self.assertFalse(self.fbfile.exists())
+
+    def test_scanner_and_discovery_on_one_line_are_one_question(self):
+        out = self.write_run()
+        d = json.loads((out / "findings.json").read_text())
+        d["findings"].append({"id": 9, "path": "low.php", "line": 4, "origin": "discovery", "tools": ["llm-discovery"],
+                              "rules": [], "messages": [], "cwe": ["CWE-78"],
+                              "review": {"verdict": "VULNERABLE", "evidence": "shell_exec", "note": ""}})
+        (out / "findings.json").write_text(json.dumps(d))
+        lines, answers = [], iter(["t", "t", "t", "t"])
+        feedback.main([str(out), "--feedback-file", str(self.fbfile)], input_fn=lambda p: next(answers), out=lines.append)
+        text = "\n".join(lines)
+        self.assertIn("3 question(s)", text)                       # 4 findings, 3 patterns
+        self.assertIn("found by: Semgrep + LLM discovery", text)
+        recs = [json.loads(l) for l in self.fbfile.read_text().splitlines()]
+        self.assertEqual(len(recs), 3)
+        both = [r for r in recs if r["path"] == "low.php"]
+        self.assertEqual(len(both), 1)
+        self.assertEqual(both[0]["origin"], "both")
+        self.assertEqual(both[0]["answer"], "true")
+
+    def test_conflicting_old_answers_are_shown_and_asked_again(self):
+        out = self.write_run()
+        fb = feedback.Feedback(self.fbfile)
+        self.record(fb, scan("low.php", 4), "true")
+        self.record(fb, scan("low.php", 4), "false")
+        lines, answers = [], iter(["f", "q"])
+        feedback.main([str(out), "--feedback-file", str(self.fbfile)], input_fn=lambda p: next(answers), out=lines.append)
+        text = "\n".join(lines)
+        self.assertIn("older answers for this same pattern conflict: true", text)
+        self.assertIn("low.php:4", text)
+        self.assertEqual(json.loads(self.fbfile.read_text().splitlines()[-1])["answer"], "false")
+
+    def test_consistent_old_answer_is_not_asked_again(self):
+        out = self.write_run()
+        fb = feedback.Feedback(self.fbfile)
+        self.record(fb, scan("low.php", 4), "true")
+        self.record(fb, scan("low.php", 4), "true")
+        lines = []
+        feedback.main([str(out), "--feedback-file", str(self.fbfile)], input_fn=lambda p: "q", out=lines.append)
+        self.assertNotIn("low.php:4", "\n".join(lines))
 
     def test_skip_saves_nothing_and_bad_input_asks_again(self):
         self.ask(["x", "s", "s", "s"])
         self.assertFalse(self.fbfile.exists())
 
     def test_answered_findings_are_not_asked_again(self):
-        self.ask(["d", "d", "d"])
+        self.ask(["t", "t", "t"])
         rc, text = self.ask([])
         self.assertIn("Nothing to ask", text)
         rc, text = self.ask(["q"], "--redo")
