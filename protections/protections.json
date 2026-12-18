@@ -1,0 +1,919 @@
+[
+  {
+    "function": "PDO::prepare",
+    "cwe": [
+      "CWE-89"
+    ],
+    "strength": "strong",
+    "status": "approved",
+    "condition": "the value must be passed as a bound parameter (bindParam/bindValue) or in execute([...]), not concatenated into the SQL string; markers cover data values only, not table/column names or keywords (use a fixed allow-list for those)",
+    "source": [
+      "downloaded: php-pdo-prepare/official.txt"
+    ],
+    "support": {
+      "file": "protections-sources/php-pdo-prepare/official.txt",
+      "sentence": "Use these parameters to bind any user-input, do not include the user-input directly in the query."
+    },
+    "limit": {
+      "file": "protections-sources/php-pdo-prepare/official.txt",
+      "sentence": "Parameter markers can represent a complete data literal only."
+    },
+    "note": "",
+    "basis": "source",
+    "related": [],
+    "use_in_checks": true,
+    "kind": "binding",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "PDOStatement::bindParam",
+    "source": [],
+    "cwe": [
+      "CWE-89"
+    ],
+    "strength": "strong",
+    "condition": "the value must be bound to a marker of a PDO::prepare statement, not concatenated into the SQL string; data values only",
+    "basis": "knowledge",
+    "status": "approved",
+    "note": "manual page describes binding only; protection claim is on PDO::prepare",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/php-pdostatement-bindparam/official.txt",
+        "sentence": "Binds a PHP variable to a corresponding named or question mark placeholder in the SQL statement that was used to prepare the statement."
+      }
+    ],
+    "use_in_checks": true,
+    "kind": "binding",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "PDOStatement::bindValue",
+    "source": [],
+    "cwe": [
+      "CWE-89"
+    ],
+    "strength": "strong",
+    "condition": "the value must be bound to a marker of a PDO::prepare statement, not concatenated into the SQL string; data values only",
+    "basis": "knowledge",
+    "status": "approved",
+    "note": "manual page describes binding only",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/php-pdostatement-bindvalue/official.txt",
+        "sentence": "Binds a value to a corresponding named or question mark placeholder in the SQL statement that was used to prepare the statement."
+      }
+    ],
+    "use_in_checks": true,
+    "kind": "binding",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "PDOStatement::execute(params)",
+    "source": [
+      "downloaded: php-pdostatement-execute/official.txt"
+    ],
+    "cwe": [
+      "CWE-89"
+    ],
+    "strength": "strong",
+    "condition": "the value must be passed in execute([...]) for a marker of a PDO::prepare statement, not concatenated into the SQL string; data values only",
+    "basis": "knowledge",
+    "status": "approved",
+    "note": "manual page describes execution only; states no protection claim. basis stays knowledge.",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/php-pdostatement-execute/official.txt",
+        "sentence": "or an array of input-only parameter values has to be passed"
+      },
+      {
+        "file": "protections-sources/php-pdostatement-execute/official.txt",
+        "sentence": "All values are treated as PDO::PARAM_STR."
+      }
+    ],
+    "use_in_checks": true,
+    "kind": "binding",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "mysqli_prepare+bind_param",
+    "source": [
+      "downloaded: php-mysqli-prepare/official.txt"
+    ],
+    "cwe": [
+      "CWE-89"
+    ],
+    "strength": "strong",
+    "condition": "the value must be passed as a bound parameter (mysqli_stmt::bind_param on a ? marker), not concatenated into the SQL string; markers are not allowed for identifiers such as table or column names",
+    "basis": "knowledge",
+    "status": "approved",
+    "note": "manual page describes prepare/bind only; states no protection claim. basis stays knowledge.",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/php-mysqli-stmt-bind-param/official.txt",
+        "sentence": "Bind variables for the parameter markers in the SQL statement prepared by mysqli_prepare() or mysqli_stmt_prepare()."
+      },
+      {
+        "file": "protections-sources/php-mysqli-prepare/official.txt",
+        "sentence": "The parameter markers must be bound to application variables using mysqli_stmt_bind_param() before executing the statement."
+      },
+      {
+        "file": "protections-sources/php-mysqli-prepare/official.txt",
+        "sentence": "However, they are not permitted for identifiers (such as table or column names)."
+      }
+    ],
+    "use_in_checks": true,
+    "kind": "binding",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "ctype_digit",
+    "source": [],
+    "cwe": [
+      "CWE-22",
+      "CWE-78",
+      "CWE-79",
+      "CWE-89"
+    ],
+    "strength": "strong",
+    "condition": "validation only protects if the code stops (rejects, returns, exits) when the check fails, and uses the checked value; pass a string (ints -128..255 are read as an ASCII code); empty string and negative/decimal numbers return false",
+    "basis": "knowledge",
+    "status": "proposed",
+    "note": "",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/php-ctype-digit/official.txt",
+        "sentence": "Returns true if every character in the string text is a decimal digit, false otherwise."
+      },
+      {
+        "file": "protections-sources/php-ctype-digit/official.txt",
+        "sentence": "When called with an empty string the result will always be false."
+      }
+    ],
+    "use_in_checks": false,
+    "kind": "guard",
+    "approval": "note only (guard)"
+  },
+  {
+    "function": "filter_var",
+    "source": [],
+    "cwe": [
+      "CWE-22",
+      "CWE-78",
+      "CWE-79",
+      "CWE-89"
+    ],
+    "strength": "partial",
+    "condition": "validation only protects if the code stops (rejects, returns, exits) when the check fails, and uses the checked value; only FILTER_VALIDATE_* (e.g. INT) protects, and the result must be compared with === false (0 is valid); FILTER_SANITIZE_* / FILTER_UNSAFE_RAW / FILTER_DEFAULT protect nothing",
+    "basis": "knowledge",
+    "status": "proposed",
+    "note": "strength depends on the filter; FILTER_VALIDATE_INT would be strong, email/url are format checks only",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/php-filter-var/official.txt",
+        "sentence": "Can be a validation filter by using one of the FILTER_VALIDATE_* constants"
+      }
+    ],
+    "use_in_checks": false,
+    "kind": "guard",
+    "approval": "note only (guard)"
+  },
+  {
+    "function": "in_array(strict) allow-list",
+    "source": [],
+    "cwe": [
+      "CWE-22",
+      "CWE-78",
+      "CWE-79",
+      "CWE-89"
+    ],
+    "strength": "strong",
+    "condition": "third argument true; haystack is a fixed list in code, not user data; code stops when not found and uses the matched value",
+    "basis": "knowledge",
+    "status": "proposed",
+    "note": "neither sentence names in_array as a protection; non-strict mode compares loosely",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/php-in-array/official.txt",
+        "sentence": "Unless the types of all values involved are known with certainty, always pass strict to force an identity comparison."
+      },
+      {
+        "file": "protections-sources/owasp-SQL_Injection_Prevention/page.txt",
+        "sentence": "map user choices to a strict allow-list of fixed, application-owned values."
+      }
+    ],
+    "use_in_checks": false,
+    "kind": "guard",
+    "approval": "note only (guard)"
+  },
+  {
+    "function": "is_numeric",
+    "source": [
+      "downloaded: php-is-numeric/official.txt"
+    ],
+    "cwe": [
+      "CWE-78",
+      "CWE-79",
+      "CWE-89"
+    ],
+    "strength": "partial",
+    "condition": "validation only protects if the code stops (rejects, returns, exits) when the check fails, and uses the checked value; accepts sign, dot, exponent (1e5) and surrounding whitespace, so cast the value afterwards; a trailing newline can matter in shell commands",
+    "basis": "knowledge",
+    "status": "proposed",
+    "note": "",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/php-is-numeric/official.txt",
+        "sentence": "Numeric strings ending with whitespace (\"42 \") will now return true."
+      }
+    ],
+    "use_in_checks": false,
+    "kind": "guard",
+    "approval": "note only (guard)"
+  },
+  {
+    "function": "realpath+prefix_check",
+    "source": [],
+    "cwe": [
+      "CWE-22",
+      "CWE-98"
+    ],
+    "strength": "strong",
+    "condition": "realpath() result must not be false and must start with the allowed base directory plus a trailing separator (compare strictly); code stops otherwise; use the realpath result afterwards",
+    "basis": "knowledge",
+    "status": "proposed",
+    "note": "manual does not mention prefix checks; for files that do not exist yet (uploads) check the parent directory",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/php-realpath/official.txt",
+        "sentence": "Returns the canonicalized absolute pathname on success."
+      },
+      {
+        "file": "protections-sources/php-realpath/official.txt",
+        "sentence": "realpath() returns false on failure, e.g. if the file does not exist."
+      }
+    ],
+    "use_in_checks": false,
+    "kind": "guard",
+    "approval": "note only (guard)"
+  },
+  {
+    "function": "(float) cast",
+    "source": [],
+    "cwe": [
+      "CWE-78",
+      "CWE-79",
+      "CWE-89"
+    ],
+    "strength": "strong",
+    "condition": "the cast/converted result is what gets used, not the original string; output can contain . e E + - INF NAN, no quotes or separators",
+    "basis": "knowledge",
+    "status": "approved",
+    "note": "not enough where an integer is required (e.g. id)",
+    "support": null,
+    "limit": null,
+    "related": [],
+    "use_in_checks": true,
+    "kind": "transform",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "(int) cast",
+    "source": [],
+    "cwe": [
+      "CWE-22",
+      "CWE-78",
+      "CWE-79",
+      "CWE-89"
+    ],
+    "strength": "strong",
+    "condition": "the cast/converted result is what gets used, not the original string; output is digits with optional minus only",
+    "basis": "knowledge",
+    "status": "approved",
+    "note": "range is not checked",
+    "support": null,
+    "limit": null,
+    "related": [],
+    "use_in_checks": true,
+    "kind": "transform",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "Blade {{ }}",
+    "source": [],
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": "strong",
+    "condition": "Laravel escaped echo; HTML text and quoted attributes only; {!! !!} is not escaped; not JavaScript, URLs, unquoted attributes, SQL",
+    "basis": "knowledge",
+    "status": "approved",
+    "note": "",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/owasp-Cross_Site_Scripting_Prevention/page.txt",
+        "sentence": "When inserting data into a context that interprets syntax, use the appropriate context-specific output encoding."
+      }
+    ],
+    "use_in_checks": true,
+    "kind": "transform",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "Html::escape",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; Semgrep gives no condition",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "Xss::filter",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; Semgrep gives no condition",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "addslashes",
+    "cwe": [
+      "CWE-89"
+    ],
+    "strength": "partial",
+    "status": "proposed",
+    "condition": "weak: not a database escaping function; manual says it is incorrectly used against SQL injection",
+    "source": [
+      "downloaded: owasp-SQL_Injection_Prevention/page.txt",
+      "downloaded: php-addslashes/official.txt"
+    ],
+    "support": {
+      "file": "protections-sources/php-addslashes/official.txt",
+      "sentence": "The addslashes() is sometimes incorrectly used to try to prevent SQL Injection."
+    },
+    "limit": {
+      "file": "protections-sources/owasp-SQL_Injection_Prevention/page.txt",
+      "sentence": "Manually escaping the values into the SQL string is error-prone"
+    },
+    "note": "weak",
+    "basis": "source",
+    "related": [],
+    "use_in_checks": false,
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "basename",
+    "cwe": [
+      "CWE-22"
+    ],
+    "strength": "strong",
+    "condition": "path traversal only (removes directory parts); does not make a file upload safe (extension, content, overwrite untouched) and still lets the attacker choose any file in the directory; reject a result of \"..\", \".\" or empty",
+    "source": [
+      "downloaded: php-basename/official.txt",
+      "semgrep-rules php/lang/security/file-inclusion.yaml rule file-inclusion pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/tainted-filename.yaml rule tainted-filename pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "knowledge",
+    "note": "Semgrep also lists basename for the CWE-98 include rule; not rated here Manual page states no protection, only a limit: basename is naive about \"..\"; basename(\"..\") returns \"..\". basis stays knowledge.",
+    "related": [
+      {
+        "file": "protections-sources/php-basename/official.txt",
+        "sentence": "basename() operates naively on the input string, and is not aware of the actual filesystem, or path components such as \"..\"."
+      }
+    ],
+    "use_in_checks": false,
+    "kind": "transform",
+    "approval": "user exception 2026-12-18: basename not approved"
+  },
+  {
+    "function": "e",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; Semgrep gives no condition",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "esc_attr",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": "strong",
+    "condition": "WordPress; quoted HTML attributes; not JavaScript, URLs, unquoted attributes, SQL",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "approved",
+    "support": null,
+    "limit": null,
+    "basis": "knowledge",
+    "note": "",
+    "related": [
+      {
+        "file": "protections-sources/owasp-Cross_Site_Scripting_Prevention/page.txt",
+        "sentence": "When inserting data into a context that interprets syntax, use the appropriate context-specific output encoding."
+      }
+    ],
+    "use_in_checks": true,
+    "kind": "transform",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "esc_html",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": "strong",
+    "condition": "WordPress; HTML text only; not JavaScript, URLs, SQL",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "approved",
+    "support": null,
+    "limit": null,
+    "basis": "knowledge",
+    "note": "",
+    "related": [
+      {
+        "file": "protections-sources/owasp-Cross_Site_Scripting_Prevention/page.txt",
+        "sentence": "When inserting data into a context that interprets syntax, use the appropriate context-specific output encoding."
+      }
+    ],
+    "use_in_checks": true,
+    "kind": "transform",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "escapeHtml",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; Semgrep gives no condition",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "escapeHtmlAttr",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; Semgrep gives no condition",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "escapeshellarg",
+    "cwe": [
+      "CWE-78"
+    ],
+    "strength": "context",
+    "condition": "one shell argument only; the attacker still controls that argument (option/argument injection such as --flag)",
+    "source": [
+      "downloaded: owasp-OS_Command_Injection_Defense/page.txt",
+      "semgrep-rules php/lang/security/injection/tainted-exec.yaml rule tainted-exec pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/tainted-exec.yaml rule tainted-exec pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": {
+      "file": "protections-sources/owasp-OS_Command_Injection_Defense/page.txt",
+      "sentence": "escapeshellarg(): Ensures the user can pass only one parameter to the command, cannot add extra parameters, and cannot execute a different command."
+    },
+    "limit": {
+      "file": "protections-sources/owasp-OS_Command_Injection_Defense/page.txt",
+      "sentence": "Even though escapeshellarg() prevents OS Command Injection, an attacker can still pass a single argument to the command."
+    },
+    "note": "strength set to context by your rule (was proposed strong)",
+    "basis": "source",
+    "related": [],
+    "use_in_checks": false,
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "escapeshellcmd",
+    "cwe": [
+      "CWE-78"
+    ],
+    "strength": "partial",
+    "condition": "intended command only; attacker can still pass unlimited parameters",
+    "source": [
+      "downloaded: owasp-OS_Command_Injection_Defense/page.txt",
+      "downloaded: php-escapeshellcmd/official.txt",
+      "semgrep-rules php/lang/security/injection/tainted-exec.yaml rule tainted-exec pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": {
+      "file": "protections-sources/owasp-OS_Command_Injection_Defense/page.txt",
+      "sentence": "escapeshellcmd(): Ensures the user can execute only the intended command, can pass unlimited parameters, but cannot execute other commands."
+    },
+    "limit": {
+      "file": "protections-sources/owasp-OS_Command_Injection_Defense/page.txt",
+      "sentence": "It is always preferable to use escapeshellarg() rather than escapeshellcmd() when dealing with user input."
+    },
+    "note": "",
+    "basis": "source",
+    "related": [
+      {
+        "file": "protections-sources/php-escapeshellcmd/official.txt",
+        "sentence": "escapeshellcmd() escapes any characters in a string that might be used to trick a shell command into executing arbitrary commands."
+      },
+      {
+        "file": "protections-sources/php-escapeshellcmd/official.txt",
+        "sentence": "escapeshellcmd() should be used on the whole command string, and it still allows the attacker to pass arbitrary number of arguments."
+      }
+    ],
+    "use_in_checks": false,
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "html_escape",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; Semgrep gives no condition",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "htmlentities",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": "strong",
+    "condition": "encodes HTML text and quoted attributes only; not JavaScript, unquoted attributes, URLs or SQL; use ENT_QUOTES (default since PHP 8.1) and a matching charset",
+    "source": [
+      "downloaded: php-htmlentities/official.txt",
+      "downloaded: php-htmlspecialchars/official.txt",
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "approved",
+    "support": {
+      "file": "protections-sources/php-htmlentities/official.txt",
+      "sentence": "This function is identical to htmlspecialchars() in all ways, except with htmlentities(), all characters which have HTML character entity equivalents are translated into these entities."
+    },
+    "limit": {
+      "file": "protections-sources/php-htmlspecialchars/official.txt",
+      "sentence": "both this function and htmlentities() (which only encodes substrings that have named entity equivalents) may be insufficient."
+    },
+    "basis": "source",
+    "note": "Manual says \"most contexts\"; the condition here is narrower on purpose (your rule: HTML text and quoted attributes only). Manual also warns ENT_IGNORE \"may have security implications\".",
+    "related": [],
+    "use_in_checks": true,
+    "kind": "transform",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "htmlspecialchars",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": "strong",
+    "condition": "encodes HTML text and quoted attributes only; not JavaScript, unquoted attributes, URLs or SQL; use ENT_QUOTES (default since PHP 8.1) and a matching charset",
+    "source": [
+      "downloaded: php-htmlspecialchars/official.txt",
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "approved",
+    "support": {
+      "file": "protections-sources/php-htmlspecialchars/official.txt",
+      "sentence": "If the input string passed to this function and the final document share the same character set, this function is sufficient to prepare input for inclusion in most contexts of an HTML document."
+    },
+    "limit": {
+      "file": "protections-sources/php-htmlspecialchars/official.txt",
+      "sentence": "both this function and htmlentities() (which only encodes substrings that have named entity equivalents) may be insufficient."
+    },
+    "basis": "source",
+    "note": "Manual says \"most contexts\"; the condition here is narrower on purpose (your rule: HTML text and quoted attributes only). Manual also warns ENT_IGNORE \"may have security implications\".",
+    "related": [],
+    "use_in_checks": true,
+    "kind": "transform",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "intval",
+    "source": [],
+    "cwe": [
+      "CWE-22",
+      "CWE-78",
+      "CWE-79",
+      "CWE-89"
+    ],
+    "strength": "strong",
+    "condition": "the cast/converted result is what gets used, not the original string; output is digits with optional minus only",
+    "basis": "knowledge",
+    "status": "approved",
+    "note": "OWASP Input_Validation: \"Converting text to an integer only establishes a type: it does not establish an acceptable quantity.\" (range is not checked)",
+    "support": null,
+    "limit": null,
+    "related": [
+      {
+        "file": "protections-sources/php-intval/official.txt",
+        "sentence": "The integer value of value on success, or 0 on failure."
+      }
+    ],
+    "use_in_checks": true,
+    "kind": "transform",
+    "approval": "user rule 2026-12-18: strong + transform/binding, exceptions: none"
+  },
+  {
+    "function": "linkinfo",
+    "cwe": [
+      "CWE-98"
+    ],
+    "strength": null,
+    "condition": "semgrep pattern: linkinfo($PATH, ...)",
+    "source": [
+      "semgrep-rules php/lang/security/file-inclusion.yaml rule file-inclusion pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/tainted-filename.yaml rule tainted-filename pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "mysqli_real_escape_string",
+    "cwe": [
+      "CWE-89"
+    ],
+    "strength": "partial",
+    "condition": "weak: manual escaping; OWASP strongly discourages it; can fail (dialect rules, NO_BACKSLASH_ESCAPES)",
+    "source": [
+      "downloaded: owasp-SQL_Injection_Prevention/page.txt",
+      "downloaded: php-addslashes/official.txt",
+      "semgrep-rules php/lang/security/injection/tainted-sql-string.yaml rule tainted-sql-string pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "aliases": [
+      "mysqli::real_escape_string",
+      "real_escape_string"
+    ],
+    "status": "proposed",
+    "support": {
+      "file": "protections-sources/php-addslashes/official.txt",
+      "sentence": "Instead, database-specific escaping functions and/or prepared statements should be used."
+    },
+    "limit": {
+      "file": "protections-sources/owasp-SQL_Injection_Prevention/page.txt",
+      "sentence": "Do not manually escape untrusted values to construct SQL queries. Use parameterized queries instead."
+    },
+    "note": "weak; neither sentence names the function, both speak of database-specific escaping as a class",
+    "basis": "source",
+    "related": [],
+    "use_in_checks": false,
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "readlink",
+    "cwe": [
+      "CWE-98"
+    ],
+    "strength": null,
+    "condition": "semgrep pattern: readlink($PATH, ...)",
+    "source": [
+      "semgrep-rules php/lang/security/file-inclusion.yaml rule file-inclusion pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/tainted-filename.yaml rule tainted-filename pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "realpath",
+    "cwe": [
+      "CWE-98"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; alone it only canonicalizes and does not restrict the path",
+    "source": [
+      "semgrep-rules php/lang/security/file-inclusion.yaml rule file-inclusion pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/tainted-filename.yaml rule tainted-filename pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "note": "",
+    "related": [
+      {
+        "file": "protections-sources/php-realpath/official.txt",
+        "sentence": "The resulting path will have no symbolic link, /./ or /../ components."
+      }
+    ],
+    "use_in_checks": false,
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "strip_tags",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; Semgrep gives no condition",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "twig_escape_filter",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; Semgrep gives no condition",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "wp_kses",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; Semgrep gives no condition",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  },
+  {
+    "function": "xss_clean",
+    "cwe": [
+      "CWE-79"
+    ],
+    "strength": null,
+    "condition": "listed as sanitizer by Semgrep; Semgrep gives no condition",
+    "source": [
+      "semgrep-rules php/lang/security/injection/echoed-request.yaml rule echoed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/printed-request.yaml rule printed-request pattern-sanitizers (repo rev bcee624f7732)",
+      "semgrep-rules php/lang/security/injection/trigger-error.yaml rule trigger-error pattern-sanitizers (repo rev bcee624f7732)"
+    ],
+    "status": "proposed",
+    "support": null,
+    "limit": null,
+    "basis": "source",
+    "use_in_checks": false,
+    "related": [],
+    "note": "",
+    "kind": "transform",
+    "approval": "not approved"
+  }
+]

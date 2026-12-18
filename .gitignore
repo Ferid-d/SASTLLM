@@ -1,0 +1,35 @@
+# run output and caches (never commit scan results: they can contain code from the scanned project)
+sastllm-out/
+*-out/
+*-20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
+llm_cache.json
+findings.json
+final_result.json
+report.md
+!RESULTS.md
+reasoning.json
+*.log
+# training data, models, archives
+*.jsonl
+*.zip
+*.gguf
+*.safetensors
+adapter*/
+datasets/
+protections-sources/
+# python / editors / environments
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/
+.idea/
+.vscode/
+.claude/
+# personal notes, secrets
+CLAUDE.md
+NOTES.md
+CLEANUP.md
+.env
+*.pem
+*.key

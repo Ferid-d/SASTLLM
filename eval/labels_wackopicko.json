@@ -1,0 +1,339 @@
+[
+  {
+    "path": "about.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "admin/home.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "admin/index.php",
+    "vulnerable": true,
+    "type": "File inclusion (LFI/RFI)",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "admin/login.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "calendar.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "medium"
+  },
+  {
+    "path": "cart/action.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "medium"
+  },
+  {
+    "path": "cart/add_coupon.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "cart/confirm.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "medium"
+  },
+  {
+    "path": "cart/review.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "comments/add_comment.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "medium"
+  },
+  {
+    "path": "comments/delete_preview_comment.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "medium"
+  },
+  {
+    "path": "comments/preview_comment.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "error.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "guestbook.php",
+    "vulnerable": true,
+    "type": "Stored XSS",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "index.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "passcheck.php",
+    "vulnerable": true,
+    "type": "Command injection",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "piccheck.php",
+    "vulnerable": true,
+    "type": "Reflected XSS",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "pictures/conflict.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "medium"
+  },
+  {
+    "path": "pictures/conflictview.php",
+    "vulnerable": true,
+    "type": "Command injection (second order, not on public list)",
+    "notes": "not on wiki, code review",
+    "draft_confidence": "medium"
+  },
+  {
+    "path": "pictures/high_quality.php",
+    "vulnerable": true,
+    "type": "Forceful browsing / missing authorization",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "pictures/purchased.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "pictures/recent.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "pictures/search.php",
+    "vulnerable": true,
+    "type": "Reflected XSS",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "pictures/upload.php",
+    "vulnerable": true,
+    "type": "Directory traversal / arbitrary file write",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "pictures/view.php",
+    "vulnerable": true,
+    "type": "Stored XSS (multi-step comment)",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "pictures/view_flymake.php",
+    "vulnerable": true,
+    "type": "Stored XSS (multi-step comment)",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "secrect.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "submitname.php",
+    "vulnerable": true,
+    "type": "Reflected XSS",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "test.php",
+    "vulnerable": true,
+    "type": "Reflected XSS (not on public list)",
+    "notes": "not on wiki, code review",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "tos.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "users/check_pass.php",
+    "vulnerable": true,
+    "type": "Command injection (second instance, not on public list)",
+    "notes": "not on wiki, code review",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "users/home.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "users/login.php",
+    "vulnerable": null,
+    "type": "Open redirect (maybe)",
+    "notes": "excluded from scoring: open redirect is unsure (sink is header() in include/functions.php) and the SQLi is in include/users.php"
+  },
+  {
+    "path": "users/logout.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "users/register.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "users/sample.php",
+    "vulnerable": null,
+    "type": "Parameter manipulation / missing login check",
+    "notes": "excluded from scoring: login check turned off by design (parameter manipulation); unclear if it is a code bug"
+  },
+  {
+    "path": "users/similar.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "users/view.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "medium"
+  },
+  {
+    "path": "include/admins.php",
+    "vulnerable": true,
+    "type": "Weak/guessable session ID (admin)",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "include/cart.php",
+    "vulnerable": null,
+    "type": "Business logic flaw (coupon reusable)",
+    "notes": "excluded from scoring: coupon logic flaw is a missing check, no single vulnerable line (medium confidence)"
+  },
+  {
+    "path": "include/comments.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "include/database.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "include/functions.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "medium"
+  },
+  {
+    "path": "include/guestbook.php",
+    "vulnerable": null,
+    "type": "SQL injection (when $vuln is true; not on public list)",
+    "notes": "excluded from scoring: SQLi only in the $vuln=True branch, which the app never calls with True"
+  },
+  {
+    "path": "include/html_functions.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "medium"
+  },
+  {
+    "path": "include/ourdb.php",
+    "vulnerable": null,
+    "type": "Hardcoded credential",
+    "notes": "excluded from scoring: hardcoded DB password, not on the wiki list, unsure whether it counts"
+  },
+  {
+    "path": "include/pictures.php",
+    "vulnerable": false,
+    "type": "",
+    "notes": "",
+    "draft_confidence": "high"
+  },
+  {
+    "path": "include/test.php",
+    "vulnerable": null,
+    "type": "Information disclosure (phpinfo)",
+    "notes": "excluded from scoring: phpinfo() disclosure, not on the wiki list, unsure whether it counts"
+  },
+  {
+    "path": "include/users.php",
+    "vulnerable": true,
+    "type": "SQL injection (reflected + stored)",
+    "notes": "wiki list",
+    "draft_confidence": "high"
+  }
+]

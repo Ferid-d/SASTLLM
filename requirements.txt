@@ -1,0 +1,2 @@
+# sastllm itself uses only the Python standard library (Python 3.10 or newer; tested on 3.14).
+semgrep==1.190.0

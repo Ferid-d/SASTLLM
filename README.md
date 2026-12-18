@@ -1,0 +1,81 @@
+# sastllm
+
+sastllm is a local security scanner for PHP code. Semgrep and Gitleaks first search the files for possible bugs and leaked secrets. A local AI model (Ollama, `qwen2.5-coder:7b`) then reads every file and reviews each finding. The model must give the exact line of code as evidence, and the tool checks that this line really exists in the file. At the end, you get one verdict per file. Everything runs on your machine, so your code never leaves it.
+
+## Requirements
+
+Ubuntu or Kali, CPU only (tested with 30 GB RAM; the model needs about 5 GB of disk).
+
+Basic tools:
+
+```
+sudo apt update && sudo apt install -y git curl python3 python3-venv python3-pip
+```
+
+Gitleaks (works on Ubuntu and Kali):
+
+```
+mkdir -p ~/.local/bin && curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v8.26.0/gitleaks_8.26.0_linux_$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/').tar.gz" | tar -xz -C ~/.local/bin gitleaks && export PATH="$HOME/.local/bin:$PATH"
+```
+
+Ollama and the model:
+
+```
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull qwen2.5-coder:7b
+```
+
+GitHub login (only if the repo is private):
+
+```
+sudo apt install -y gh && gh auth login
+```
+
+Get the code:
+
+```
+git clone https://github.com/Ferid-d/SASTLLM.git && cd SASTLLM
+```
+
+Python packages (Semgrep):
+
+```
+python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+```
+
+## Setup check
+
+```
+python3 doctor.py
+```
+
+It must end with `READY`.
+
+## Run a scan
+
+Replace `FOLDER_TO_SCAN` with the code folder and `OUTPUT_FOLDER` with a new folder name:
+
+```
+python3 sastllm.py FOLDER_TO_SCAN --combine --protect-v2 --out OUTPUT_FOLDER
+```
+
+A scan reads files only; it never runs the code. Semgrep, Gitleaks and the model all run on your machine.
+
+## Results
+
+Results are LLM-assisted. Review each finding before you act on it.
+
+- `OUTPUT_FOLDER/report.md`: the report with the FINAL VERDICT table (one line per file).
+- `OUTPUT_FOLDER/findings.json`: every finding with its evidence line.
+- `OUTPUT_FOLDER/final_result.json`: counts per verdict.
+
+Verdicts:
+- `HIGH`: a scanner finding and an LLM finding in the same file, within 5 lines.
+- `SCANNER_REAL`: only a scanner finding, and the LLM review says it is real.
+- `REVIEW`: only an LLM finding, and its evidence line exists in the file.
+- `REVIEW_LOW`: like REVIEW, but an approved protection (for example `htmlspecialchars`) is on the flagged line.
+- `SCANNER_UNCERTAIN`: only a scanner finding, and the LLM is unsure or failed.
+- `SCANNER_DISMISSED`: only a scanner finding, and the LLM says it is a false positive (not counted).
+- `CLEAN`: nothing found. This does not prove the file is safe.
+
+Nothing is deleted. Numbers, limits and every false positive: `eval/RESULTS.md`.

@@ -1,0 +1,274 @@
+[
+  {
+    "path": "Dockerfile",
+    "vulnerable": true
+  },
+  {
+    "path": "admin_check.php",
+    "vulnerable": true
+  },
+  {
+    "path": "admin_dashboard.php",
+    "vulnerable": false
+  },
+  {
+    "path": "api_export.php",
+    "vulnerable": true
+  },
+  {
+    "path": "api_status.php",
+    "vulnerable": true
+  },
+  {
+    "path": "chatting/admin_panel.php",
+    "vulnerable": null
+  },
+  {
+    "path": "chatting/chat.php",
+    "vulnerable": true
+  },
+  {
+    "path": "chatting/db.php",
+    "vulnerable": true
+  },
+  {
+    "path": "chatting/index.php",
+    "vulnerable": true
+  },
+  {
+    "path": "chatting/logout.php",
+    "vulnerable": false
+  },
+  {
+    "path": "chatting/stealer.php",
+    "vulnerable": false
+  },
+  {
+    "path": "clickjacking_1.php",
+    "vulnerable": true
+  },
+  {
+    "path": "clickjacking_2.php",
+    "vulnerable": true
+  },
+  {
+    "path": "clickjacking_poc1.html",
+    "vulnerable": false
+  },
+  {
+    "path": "clickjacking_poc2.html",
+    "vulnerable": false
+  },
+  {
+    "path": "coupon.php",
+    "vulnerable": true
+  },
+  {
+    "path": "csrf_1.php",
+    "vulnerable": true
+  },
+  {
+    "path": "csrf_2.php",
+    "vulnerable": true
+  },
+  {
+    "path": "database.sql",
+    "vulnerable": true
+  },
+  {
+    "path": "db_config.php",
+    "vulnerable": true
+  },
+  {
+    "path": "docker-compose.yml",
+    "vulnerable": true
+  },
+  {
+    "path": "guestbook.php",
+    "vulnerable": true
+  },
+  {
+    "path": "includes/footer.php",
+    "vulnerable": false
+  },
+  {
+    "path": "includes/header.php",
+    "vulnerable": false
+  },
+  {
+    "path": "index.php",
+    "vulnerable": false
+  },
+  {
+    "path": "install.php",
+    "vulnerable": null
+  },
+  {
+    "path": "internal_service.php",
+    "vulnerable": false
+  },
+  {
+    "path": "invite_user.php",
+    "vulnerable": true
+  },
+  {
+    "path": "invoice.php",
+    "vulnerable": true
+  },
+  {
+    "path": "lfi_1.php",
+    "vulnerable": true
+  },
+  {
+    "path": "lfi_2.php",
+    "vulnerable": true
+  },
+  {
+    "path": "order.php",
+    "vulnerable": true
+  },
+  {
+    "path": "path_traversal.php",
+    "vulnerable": true
+  },
+  {
+    "path": "payload.html",
+    "vulnerable": false
+  },
+  {
+    "path": "portaltest/about.php",
+    "vulnerable": false
+  },
+  {
+    "path": "portaltest/admin_dashboard.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/change_email.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/checkout.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/db_config.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/db_config.php.bak",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/dns_lookup.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/download.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/fetch_image.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/index.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/internal_api.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/login.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/manager_uploads_zone.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/order_details.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/ping_test.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/product.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/register.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/search.php",
+    "vulnerable": true
+  },
+  {
+    "path": "portaltest/view_page.php",
+    "vulnerable": true
+  },
+  {
+    "path": "premium_features.php",
+    "vulnerable": true
+  },
+  {
+    "path": "product.php",
+    "vulnerable": true
+  },
+  {
+    "path": "profile.php",
+    "vulnerable": true
+  },
+  {
+    "path": "rahib.php",
+    "vulnerable": false
+  },
+  {
+    "path": "reset_lab.php",
+    "vulnerable": true
+  },
+  {
+    "path": "rfi_1.php",
+    "vulnerable": true
+  },
+  {
+    "path": "rfi_2.php",
+    "vulnerable": true
+  },
+  {
+    "path": "search.php",
+    "vulnerable": true
+  },
+  {
+    "path": "ser.js",
+    "vulnerable": null
+  },
+  {
+    "path": "ssrf_1.php",
+    "vulnerable": true
+  },
+  {
+    "path": "ssrf_2.php",
+    "vulnerable": true
+  },
+  {
+    "path": "xss_reflected_1.php",
+    "vulnerable": true
+  },
+  {
+    "path": "xss_reflected_2.php",
+    "vulnerable": true
+  },
+  {
+    "path": "xss_stored_1.php",
+    "vulnerable": true
+  },
+  {
+    "path": "xss_stored_2.php",
+    "vulnerable": true
+  }
+]

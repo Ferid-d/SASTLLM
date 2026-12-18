@@ -1,0 +1,37 @@
+{
+  "header": "Labels drafted by Claude Code, count-checked against the wiki list, not fully reviewed by a human.",
+  "source": "labels_wackopicko_DRAFT.md (WackoPicko commit cabc1b3a06beda7df98e839fa2d84db9a4bdfee7). Paths are relative to repo/website. Draft labels used unchanged.",
+  "format_note": "labels_wackopicko.json is a plain list like labels_dvwa.json so evaluate.py and combine.py can read it. Excluded files have vulnerable=null (never scored, never read with --discover-only-labeled). This file holds the header and the excluded list.",
+  "excluded": [
+    {
+      "path": "users/login.php",
+      "draft_label": "unsure",
+      "reason": "open redirect is unsure (sink is header() in include/functions.php) and the SQLi is in include/users.php"
+    },
+    {
+      "path": "users/sample.php",
+      "draft_label": "vulnerable",
+      "reason": "login check turned off by design (parameter manipulation); unclear if it is a code bug"
+    },
+    {
+      "path": "include/cart.php",
+      "draft_label": "vulnerable",
+      "reason": "coupon logic flaw is a missing check, no single vulnerable line (medium confidence)"
+    },
+    {
+      "path": "include/guestbook.php",
+      "draft_label": "vulnerable",
+      "reason": "SQLi only in the $vuln=True branch, which the app never calls with True"
+    },
+    {
+      "path": "include/ourdb.php",
+      "draft_label": "unsure",
+      "reason": "hardcoded DB password, not on the wiki list, unsure whether it counts"
+    },
+    {
+      "path": "include/test.php",
+      "draft_label": "unsure",
+      "reason": "phpinfo() disclosure, not on the wiki list, unsure whether it counts"
+    }
+  ]
+}

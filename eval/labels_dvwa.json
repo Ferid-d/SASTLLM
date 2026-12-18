@@ -1,0 +1,746 @@
+[
+  {
+    "path": ".github/FUNDING.yml",
+    "vulnerable": null
+  },
+  {
+    "path": ".github/workflows/codeql-analysis.yml",
+    "vulnerable": null
+  },
+  {
+    "path": ".github/workflows/docker-image.yml",
+    "vulnerable": null
+  },
+  {
+    "path": ".github/workflows/pytest.yml",
+    "vulnerable": null
+  },
+  {
+    "path": ".github/workflows/shiftleft-analysis.yml",
+    "vulnerable": null
+  },
+  {
+    "path": ".github/workflows/vulnerable.yml",
+    "vulnerable": null
+  },
+  {
+    "path": "about.php",
+    "vulnerable": null
+  },
+  {
+    "path": "compose.yml",
+    "vulnerable": null
+  },
+  {
+    "path": "dvwa/includes/DBMS/MySQL.php",
+    "vulnerable": null
+  },
+  {
+    "path": "dvwa/includes/DBMS/PGSQL.php",
+    "vulnerable": null
+  },
+  {
+    "path": "dvwa/includes/Parsedown.php",
+    "vulnerable": null
+  },
+  {
+    "path": "dvwa/includes/dvwaPage.inc.php",
+    "vulnerable": null
+  },
+  {
+    "path": "dvwa/js/add_event_listeners.js",
+    "vulnerable": null
+  },
+  {
+    "path": "dvwa/js/dvwaPage.js",
+    "vulnerable": null
+  },
+  {
+    "path": "external/recaptcha/recaptchalib.php",
+    "vulnerable": null
+  },
+  {
+    "path": "hackable/flags/fi.php",
+    "vulnerable": null
+  },
+  {
+    "path": "index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "instructions.php",
+    "vulnerable": null
+  },
+  {
+    "path": "login.php",
+    "vulnerable": null
+  },
+  {
+    "path": "logout.php",
+    "vulnerable": null
+  },
+  {
+    "path": "phpinfo.php",
+    "vulnerable": null
+  },
+  {
+    "path": "security.php",
+    "vulnerable": null
+  },
+  {
+    "path": "setup.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/bootstrap.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/gen_openapi.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/openapi.yml",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/public/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/api/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/api/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/src/GenericController.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/src/HealthController.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/src/Helpers.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/src/Login.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/src/LoginController.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/src/Order.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/src/OrderController.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/src/Token.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/src/User.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/api/src/UserController.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/authbypass/authbypass.js",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/authbypass/change_user_details.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/authbypass/get_user_data.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/authbypass/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/authbypass/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/authbypass/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/authbypass/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/authbypass/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/authbypass/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/bac/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/bac/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/bac/log_viewer.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/bac/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/bac/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/bac/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/bac/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/bac/source/view_source.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/brute/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/brute/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/brute/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/brute/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/brute/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/brute/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/captcha/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/captcha/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/captcha/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/captcha/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/captcha/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/captcha/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/check_token_high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/check_token_impossible.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/download_ecb_attack.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/download_oracle_attack.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/ecb_attack.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/oracle_attack.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/token_library_high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/token_library_impossible.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/cryptography/source/xor_theory.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csp/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csp/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csp/source/high.js",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csp/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csp/source/impossible.js",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csp/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/csp/source/jsonp.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csp/source/jsonp_impossible.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csp/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/csp/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csrf/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csrf/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csrf/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csrf/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/csrf/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/csrf/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/csrf/test_credentials.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/exec/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/exec/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/exec/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/exec/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/exec/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/exec/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/fi/file1.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/fi/file2.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/fi/file3.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/fi/file4.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/fi/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/fi/include.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/fi/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/fi/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/fi/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/fi/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/fi/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/help.js",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/javascript/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/javascript/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/javascript/source/high.js",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/javascript/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/javascript/source/high_unobfuscated.js",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/javascript/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/javascript/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/javascript/source/medium.js",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/javascript/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/open_redirect/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/open_redirect/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/open_redirect/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/open_redirect/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/open_redirect/source/info.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/open_redirect/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/open_redirect/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli/session-input.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/sqli/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/sqli/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli/test.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli_blind/cookie-input.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli_blind/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli_blind/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli_blind/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/sqli_blind/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/sqli_blind/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/sqli_blind/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/upload/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/upload/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/upload/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/upload/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/upload/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/upload/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/view_help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/view_source.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/view_source_all.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/weak_id/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/weak_id/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/weak_id/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/weak_id/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/weak_id/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/weak_id/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_d/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_d/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_d/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_d/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/xss_d/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/xss_d/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_r/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_r/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_r/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_r/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/xss_r/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/xss_r/source/medium.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_s/help/help.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_s/index.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_s/source/high.php",
+    "vulnerable": null
+  },
+  {
+    "path": "vulnerabilities/xss_s/source/impossible.php",
+    "vulnerable": false
+  },
+  {
+    "path": "vulnerabilities/xss_s/source/low.php",
+    "vulnerable": true
+  },
+  {
+    "path": "vulnerabilities/xss_s/source/medium.php",
+    "vulnerable": null
+  }
+]
