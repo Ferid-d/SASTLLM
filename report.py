@@ -29,12 +29,21 @@ def _sort_key(item):
     return (SEVERITY_ORDER.get(rv.get("severity", "info"), 5), item["path"], item["line"])
 
 
+MARKED_FALSE_TAG = "[marked false by a human, not counted]"
+
+
+def is_marked_false(item):
+    """True when --use-feedback matched this finding to a human "false" answer (combine.run sets it)."""
+    return (item.get("feedback") or {}).get("answer") == "false"
+
+
 def _finding_block(n, item, target):
     rv = item["review"]
     code = snippet_for_report(target, item["path"], item["line"])
     fence = _fence(code)
+    tag = f" {MARKED_FALSE_TAG}" if is_marked_false(item) else ""
     lines = [
-        f"### {n}. `{item['path']}` line {item['line']}",
+        f"### {n}. `{item['path']}` line {item['line']}{tag}",
         "",
         f"- **Verdict:** {VERDICT_LABEL.get(rv['verdict'], rv['verdict'])}",
     ]
@@ -111,6 +120,9 @@ def build_final_result(items, counts, labels_path=None):
     had the two models disagree, and (if labels_path exists) precision/recall
     against a hand-labeled answer key.
     """
+    # findings a human marked false (--use-feedback) stay in the report but do not make a file vulnerable
+    marked_false = [it for it in items if is_marked_false(it)]
+    items = [it for it in items if not is_marked_false(it)]
     vulnerable_files = sorted({it["path"] for it in items
                                if it["review"]["verdict"] in evaluate.FOUND_VERDICTS})
     disagreements = sorted({
@@ -129,6 +141,7 @@ def build_final_result(items, counts, labels_path=None):
         "vulnerable_files": vulnerable_files,
         "disagreements": disagreements,
         "evaluation": evaluation,
+        **({"marked_false_by_human": len(marked_false)} if marked_false else {}),
     }
 
 
@@ -142,6 +155,10 @@ def _final_result_md(fr):
     lines.append("")
     lines += [f"- `{p}`" for p in fr["vulnerable_files"]] or ["(none)"]
     lines.append("")
+    if fr.get("marked_false_by_human"):
+        lines.append(f"{fr['marked_false_by_human']} finding(s) {MARKED_FALSE_TAG} are left out of this list "
+                     "(--use-feedback); they are still listed above.")
+        lines.append("")
 
     lines.append(f"**Files where the two models disagreed ({len(fr['disagreements'])}):**")
     lines.append("")

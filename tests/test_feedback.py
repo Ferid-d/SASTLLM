@@ -333,6 +333,56 @@ class Command(Base):
         self.assertEqual(called, [["OUT"]])
 
 
+class ReportTags(Base):
+    """report.md / final_result / terminal line with --use-feedback (nothing deleted, off = unchanged)."""
+
+    META = {"date": "d", "tools": ["Semgrep"], "llm": True, "model": "m", "seconds": 1.0}
+
+    def write(self, items, fb):
+        import report
+        items = copy.deepcopy(items)
+        meta = dict(self.META)
+        meta["combine"] = combine.run(items, self.t, {i["path"] for i in items}, feedback=fb)
+        out = Path(self.tmp.name) / ("out_on" if fb else "out_off")
+        counts, fr = report.write_reports(out, self.t, items, [], meta)
+        return (out / "report.md").read_text(), fr, meta["combine"]
+
+    def test_tag_note_once_and_vulnerable_files(self):
+        item = scan("safe.php", 4)
+        disc = dict(scan("safe.php", 4), id=99, origin="discovery", tools=["llm-discovery"],
+                    review={"verdict": "VULNERABLE", "evidence": "shell_exec", "note": ""})
+        fb = feedback.Feedback(self.fbfile)
+        self.record(fb, item, "false")
+        text, fr, cb = self.write([item, disc, scan("low.php", 4)], feedback.Feedback(self.fbfile))
+        self.assertEqual(text.count("`safe.php` line 4 [marked false by a human, not counted]"), 2)  # kept, tagged
+        self.assertEqual(text.count("`low.php` line 4\n"), 1)
+        self.assertNotIn("low.php` line 4 [marked", text)
+        self.assertEqual(fr["vulnerable_files"], ["low.php"])
+        self.assertEqual(fr["marked_false_by_human"], 2)
+        self.assertEqual(sum("marked false by a human on" in n for n in cb["files"]["safe.php"]["notes"]), 1)
+        self.assertEqual(text.count("safe.php`: line 4: marked false by a human"), 1)
+
+    def test_off_has_no_tag_and_lists_the_file(self):
+        text, fr, _ = self.write([scan("safe.php", 4)], None)
+        self.assertNotIn("marked false", text)
+        self.assertEqual(fr["vulnerable_files"], ["safe.php"])
+        self.assertNotIn("marked_false_by_human", fr)
+
+    def test_other_unmarked_finding_keeps_the_file_listed(self):
+        fb = feedback.Feedback(self.fbfile)
+        self.record(fb, scan("low.php", 4), "false")
+        _, fr, _ = self.write([scan("low.php", 4), scan("low.php", 2, "CWE-89")], feedback.Feedback(self.fbfile))
+        self.assertEqual(fr["vulnerable_files"], ["low.php"])
+
+    def test_verdict_line(self):
+        off = combine.run([scan("safe.php", 4)], self.t, {"safe.php"})
+        self.assertNotIn("KNOWN_FALSE", combine.verdict_line(off["counts"]))
+        fb = feedback.Feedback(self.fbfile)
+        self.record(fb, scan("safe.php", 4), "false")
+        on = combine.run([scan("safe.php", 4)], self.t, {"safe.php"}, feedback=feedback.Feedback(self.fbfile))
+        self.assertTrue(combine.verdict_line(on["counts"]).endswith("| KNOWN_FALSE 1"))
+
+
 class Ignored(unittest.TestCase):
     def test_gitignore_has_the_feedback_paths(self):
         text = (ROOT / ".gitignore").read_text()

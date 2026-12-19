@@ -485,9 +485,13 @@ def run(items, target, universe, labels=None, protections_path=None, below_limit
         except OSError:
             lines = []
         files[path] = classify_file(path, by_path.get(path, []), lines, eligible, others, v2)
+        seen_notes = set()   # several findings (scanner + LLM) on one line give one note
         for it in marked.get(path, []):
-            files[path]["notes"].append(f"line {it['line']}: marked false by a human on {it['feedback']['date']} "
-                                        "(feedback); not counted")
+            note = (f"line {it['line']}: marked false by a human on {it['feedback']['date']} "
+                    "(feedback); not counted")
+            if note not in seen_notes:
+                seen_notes.add(note)
+                files[path]["notes"].append(note)
         if marked.get(path) and files[path]["verdict"] == "CLEAN":
             first = marked[path][0]
             files[path] = {"verdict": "KNOWN_FALSE", "source": "human feedback", "line": first["line"],
@@ -512,6 +516,12 @@ def run(items, target, universe, labels=None, protections_path=None, below_limit
                               "conflicts": fb_conflicts}
     result["evaluation"] = evaluate_views(files, labels) if labels else None
     return result
+
+
+def verdict_line(counts):
+    """Terminal "Final verdict:" text. KNOWN_FALSE is appended only when --use-feedback put it in counts."""
+    vs = list(VERDICTS) + (["KNOWN_FALSE"] if "KNOWN_FALSE" in counts else [])
+    return " | ".join(f"{v} {counts[v]}" for v in vs)
 
 
 # ---------------------------------------------------------------- replay (--from-run)

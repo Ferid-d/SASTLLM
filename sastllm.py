@@ -483,7 +483,7 @@ def main():
               f"| Recall: {r:.2f}" if r is not None else "| Recall: n/a")
     if meta.get("combine"):
         cb = meta["combine"]
-        print("  Final verdict: " + " | ".join(f"{v} {cb['counts'][v]}" for v in combine.VERDICTS))
+        print("  Final verdict: " + combine.verdict_line(cb["counts"]))
         for name, e in (cb["evaluation"] or {}).items():
             print(f"    {name}: TP {e['TP']} | FP {e['FP']} | FN {e['FN']} | TN {e['TN']}")
     print(f"  Report : {out_dir / 'report.md'}")
@@ -503,7 +503,7 @@ def replay_run(args, target, labels_path, fb=None):
     out_dir = Path(args.out).expanduser().resolve()
     res = combine.replay(run_dir, target, labels_path, args.protections, args.protect_v2, out_dir, feedback=fb)
     print(f"Replay of {run_dir} (protect-v2 {'on' if args.protect_v2 else 'off'}); nothing was scanned or sent to a model.")
-    print("  Final verdict: " + " | ".join(f"{v} {res['counts'][v]}" for v in combine.VERDICTS))
+    print("  Final verdict: " + combine.verdict_line(res["counts"]))
     for name, e in (res["evaluation"] or {}).items():
         print(f"    {name}: TP {e['TP']} | FP {e['FP']} | FN {e['FN']} | TN {e['TN']}")
     if res.get("warning"):
