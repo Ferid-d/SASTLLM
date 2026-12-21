@@ -1,0 +1,610 @@
+#!/usr/bin/env python3
+"""Local web UI for sastllm (Phase 1).
+
+A tiny HTTP server, standard library only, that binds to 127.0.0.1. You upload a
+zip of a PHP project, it extracts it safely into a job folder, runs
+
+    python3 sastllm.py <code> --combine --protect-v2 --out <job>/out
+
+as a subprocess (one scan at a time), shows progress parsed from the log, and
+shows the FINAL VERDICT table when the scan is done.
+
+It never changes the scan: it only shells out to sastllm.py. Nothing leaves the
+machine. Start it with:
+
+    python3 webui.py              # then open http://127.0.0.1:8005/
+
+Jobs live in ~/.sastllm/webui_jobs, outside this repository on purpose: Semgrep
+follows git ignore rules, so code inside an ignored folder could be skipped.
+
+The zip extraction and the scan runner live in this file as plain functions and
+classes so the tests can drive them without a browser or Ollama.
+"""
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import threading
+import time
+import uuid
+import zipfile
+import zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+from combine import VERDICTS
+
+ROOT = Path(__file__).resolve().parent
+SASTLLM = ROOT / "sastllm.py"
+DEFAULT_JOBS = Path.home() / ".sastllm" / "webui_jobs"
+STOP_GRACE = 30  # seconds sastllm gets to write its partial report before it is killed
+
+# Never extracted. A .git folder from a zip could make git (which the scanners
+# call) run commands from its config; __MACOSX is macOS metadata, not project code.
+SKIP_PARTS = {".git", "__macosx"}
+
+# ---- limits for the uploaded zip ------------------------------------------
+MAX_ZIP_BYTES = 50 * 1024 * 1024        # 50 MB on disk
+MAX_UNPACKED_BYTES = 500 * 1024 * 1024  # 500 MB unpacked (zip-bomb guard)
+MAX_FILES = 5000                        # member count
+
+
+class ExtractError(Exception):
+    """A zip we refuse to extract (unsafe path, symlink, or over a limit)."""
+
+
+def _is_symlink(info):
+    """True if a ZipInfo entry stores a symlink (unix mode in the high bits)."""
+    mode = (info.external_attr >> 16) & 0xFFFF
+    return stat.S_ISLNK(mode)
+
+
+def _parts(name):
+    return [p for p in re.split(r"[\\/]+", name) if p not in ("", ".")]
+
+
+def safe_extract(zip_path, dest, *, max_zip_bytes=MAX_ZIP_BYTES,
+                 max_unpacked_bytes=MAX_UNPACKED_BYTES, max_files=MAX_FILES):
+    """Extract zip_path into dest, rejecting anything unsafe. Returns a summary.
+
+    Refuses: a zip over max_zip_bytes; absolute member paths; any '..'; symlinks;
+    more than max_files members; a total unpacked size over max_unpacked_bytes.
+    Every member is checked before the first one is written. Members under .git or
+    __MACOSX are left out. Nothing from the zip is ever executed, and no file gets
+    an executable bit. Raises ExtractError and removes dest on any problem.
+    """
+    zip_path = Path(zip_path)
+    dest = Path(dest)
+    size = zip_path.stat().st_size
+    if size > max_zip_bytes:
+        raise ExtractError(f"zip is {size} bytes, over the {max_zip_bytes}-byte limit")
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            infos = zf.infolist()
+            if len(infos) > max_files:
+                raise ExtractError(f"{len(infos)} members, over the {max_files}-file limit")
+
+            wanted, total, skipped = [], 0, 0
+            for info in infos:
+                name = info.filename
+                if _is_symlink(info):
+                    raise ExtractError(f"symlink in zip: {name!r}")
+                if name.startswith(("/", "\\")) or re.match(r"[A-Za-z]:", name):
+                    raise ExtractError(f"absolute path in zip: {name!r}")
+                parts = _parts(name)
+                if ".." in parts:
+                    raise ExtractError(f"'..' path in zip: {name!r}")
+                if info.is_dir() or not parts:
+                    continue
+                if any(p.lower() in SKIP_PARTS for p in parts):
+                    skipped += 1
+                    continue
+                # zipfile never returns more than file_size bytes for a member,
+                # so the declared sizes are a real upper bound.
+                total += info.file_size
+                if total > max_unpacked_bytes:
+                    raise ExtractError(f"unpacked size over the {max_unpacked_bytes}-byte limit")
+                wanted.append((info, parts))
+
+            dest.mkdir(parents=True, exist_ok=True)
+            for info, parts in wanted:
+                out = dest.joinpath(*parts)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info) as src, open(out, "wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+    except ExtractError:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise
+    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, EOFError,
+            zlib.error, ValueError) as e:  # damaged, encrypted, or clashing names
+        shutil.rmtree(dest, ignore_errors=True)
+        raise ExtractError(f"cannot extract this zip: {e}") from e
+    return {"files": len(wanted), "bytes": total, "skipped": skipped}
+
+
+# ---- progress parsing ------------------------------------------------------
+_STEP = re.compile(r"^\[(\d+)/(\d+)\] ")
+_ETA = re.compile(r"\(ETA (\d+m\d\ds)\)$")
+
+
+def parse_progress(log_text):
+    """Turn sastllm's log into a small progress dict for the UI.
+
+    Reads the plain lines it prints: 'Scanning ...', 'Reviewing N finding(s)',
+    'Discovery: reading K file(s)' and the per-step '[n/N] ... (ETA 3m05s)'.
+    The counters and the ETA belong to the current step only.
+    """
+    phase, done, total, eta, last = "starting", 0, 0, "", ""
+    for raw in log_text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        last = line
+        new_phase = None
+        if line.startswith("Scanning"):
+            new_phase = "Step 1 of 3: scanners"
+        elif line.startswith("Reviewing "):
+            new_phase = "Step 2 of 3: reviewing scanner findings"
+        elif line.startswith("Discovery: reading"):
+            new_phase = "Step 3 of 3: reading files"
+        if new_phase:
+            phase, done, total, eta = new_phase, 0, 0, ""
+            continue
+        m = _STEP.match(line)
+        if m:
+            done, total = int(m.group(1)), int(m.group(2))
+            e = _ETA.search(line)
+            if e:
+                eta = e.group(1)
+    percent = int(done * 100 / total) if total else 0
+    return {"phase": phase, "done": done, "total": total,
+            "percent": percent, "eta": eta, "last": last}
+
+
+# ---- job store -------------------------------------------------------------
+def build_scan_cmd(code_dir, out_dir):
+    """The exact command a scan runs. Kept in one place so tests can see it."""
+    return [sys.executable, str(SASTLLM), str(code_dir),
+            "--combine", "--protect-v2", "--out", str(out_dir)]
+
+
+def scan_env(job_dir):
+    """Environment of the scan process. It changes nothing in the scan itself."""
+    env = dict(os.environ)
+    env["PYTHONUNBUFFERED"] = "1"  # otherwise progress lines arrive in large late blocks
+    # git (called by the scanners) must not pick up a repository around or inside
+    # the upload, and must never run a command named in one.
+    env["GIT_CEILING_DIRECTORIES"] = str(job_dir)
+    env["GIT_CONFIG_COUNT"] = "2"
+    env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"] = "safe.bareRepository", "explicit"
+    env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"] = "core.fsmonitor", "false"
+    return env
+
+
+class JobStore:
+    """Jobs on disk under one root. Each job folder holds meta.json, code/, out/."""
+
+    def __init__(self, root):
+        self.root = Path(root).expanduser()
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.root = self.root.resolve()
+
+    def job_dir(self, job_id):
+        if not re.fullmatch(r"[0-9a-f]{12}", job_id):
+            raise ValueError("bad job id")
+        return self.root / job_id
+
+    def create(self, name):
+        job_id = uuid.uuid4().hex[:12]
+        d = self.job_dir(job_id)
+        (d / "code").mkdir(parents=True)
+        (d / "out").mkdir()
+        self.write_meta(job_id, {"id": job_id, "name": name,
+                                 "created": time.time(), "state": "new"})
+        return job_id
+
+    def code_dir(self, job_id):
+        return self.job_dir(job_id) / "code"
+
+    def out_dir(self, job_id):
+        return self.job_dir(job_id) / "out"
+
+    def log_path(self, job_id):
+        return self.job_dir(job_id) / "scan.log"
+
+    def meta(self, job_id):
+        return json.loads((self.job_dir(job_id) / "meta.json").read_text(encoding="utf-8"))
+
+    def write_meta(self, job_id, meta):
+        # write then rename, so a page poll never reads a half written file
+        path = self.job_dir(job_id) / "meta.json"
+        tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+
+    def set_state(self, job_id, state, **extra):
+        meta = self.meta(job_id)
+        meta["state"] = state
+        meta.update(extra)
+        self.write_meta(job_id, meta)
+        return meta
+
+    def exists(self, job_id):
+        try:
+            return (self.job_dir(job_id) / "meta.json").is_file()
+        except ValueError:
+            return False
+
+    def list(self):
+        jobs = []
+        for d in self.root.iterdir():
+            if self.exists(d.name):
+                try:
+                    jobs.append(self.meta(d.name))
+                except (OSError, ValueError):
+                    pass
+        jobs.sort(key=lambda m: m.get("created", 0), reverse=True)
+        return jobs
+
+    def delete(self, job_id):
+        shutil.rmtree(self.job_dir(job_id), ignore_errors=True)
+
+
+class Runner:
+    """Runs one scan at a time. Thread-safe. The live process is kept in memory;
+    its state is also written to the job's meta.json so a page reload recovers."""
+
+    def __init__(self, store):
+        self.store = store
+        self.lock = threading.Lock()
+        self.proc = None
+        self.thread = None
+        self.current = None  # job_id of the running scan
+        self._stop_requested = False
+
+    def start(self, job_id, cmd=None):
+        with self.lock:
+            if self.current is not None:
+                raise RuntimeError("a scan is already running")
+            code = self.store.code_dir(job_id)
+            argv = cmd if cmd is not None else build_scan_cmd(code, self.store.out_dir(job_id))
+            with open(self.store.log_path(job_id), "wb") as log:
+                # Its own process group, so Stop also reaches Semgrep and Gitleaks.
+                self.proc = subprocess.Popen(
+                    argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    cwd=str(ROOT), env=scan_env(self.store.job_dir(job_id)),
+                    start_new_session=True)
+            self.current = job_id
+            self._stop_requested = False
+            self.store.set_state(job_id, "running", started=time.time(), ended=None,
+                                 returncode=None)
+            self.thread = threading.Thread(target=self._wait, args=(job_id, self.proc), daemon=True)
+            self.thread.start()
+
+    def _wait(self, job_id, proc):
+        rc = proc.wait()
+        with self.lock:
+            if self._stop_requested:
+                final = "stopped"
+            else:
+                final = "done" if rc == 0 else "failed"
+            try:
+                self.store.set_state(job_id, final, returncode=rc, ended=time.time())
+            finally:
+                self.proc = None
+                self.current = None
+
+    def _signal(self, proc, sig):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            pass
+
+    def stop(self, job_id, grace=STOP_GRACE):
+        """Stop the running scan. SIGINT (not SIGTERM) so sastllm's own
+        KeyboardInterrupt handler writes the partial report before it exits."""
+        with self.lock:
+            if self.current != job_id or self.proc is None:
+                return False
+            self._stop_requested = True
+            proc, thread = self.proc, self.thread
+            self._signal(proc, signal.SIGINT)
+        thread.join(grace)
+        if thread.is_alive():
+            self._signal(proc, signal.SIGKILL)
+            thread.join(grace)
+        return True
+
+    def delete(self, job_id):
+        with self.lock:
+            if self.current == job_id:
+                raise RuntimeError("stop the scan before deleting the job")
+            self.store.delete(job_id)
+
+    def reconcile_startup(self):
+        """On server start no scan is running: a job still marked 'running' comes
+        from a previous server process and is marked 'interrupted'."""
+        for meta in self.store.list():
+            if meta.get("state") == "running":
+                self.store.set_state(meta["id"], "interrupted")
+
+
+# ---- results ---------------------------------------------------------------
+def read_results(out_dir):
+    """The FINAL VERDICT table, the same rows as in report.md.
+
+    final_result.json has the verdict per file; findings.json (meta.combine) has
+    the source, line and evidence that belong to that verdict. Nothing is
+    recomputed here."""
+    out_dir = Path(out_dir)
+    try:
+        final = json.loads((out_dir / "final_result.json").read_text(encoding="utf-8"))
+        data = json.loads((out_dir / "findings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    verdict_block = final.get("final_verdict") or {}
+    meta = data.get("meta") or {}
+    details = (meta.get("combine") or {}).get("files") or {}
+
+    rows = []
+    for path, verdict in (verdict_block.get("files") or {}).items():
+        if verdict == "CLEAN":
+            continue
+        d = details.get(path) or {}
+        rows.append({"file": path, "verdict": verdict, "source": d.get("source", ""),
+                     "line": d.get("line"), "evidence": d.get("evidence", "")})
+    order = {v: i for i, v in enumerate(VERDICTS)}
+    rows.sort(key=lambda r: (order.get(r["verdict"], len(order)), r["file"]))
+
+    # Anything that makes the table incomplete must be visible next to it.
+    warnings = list(meta.get("warnings") or []) + list(meta.get("discovery_warnings") or [])
+    for t in data.get("tools") or []:
+        if t.get("status") != "ok":
+            warnings.append(f"{t.get('tool')} was {t.get('status')}: " + "; ".join(t.get("notes") or []))
+    failed = (meta.get("discovery") or {}).get("failed_files") or []
+    if failed:
+        warnings.append(f"The model failed on {len(failed)} file(s): " + ", ".join(failed[:10]))
+    return {"counts": verdict_block.get("counts", {}), "rows": rows,
+            "warnings": list(dict.fromkeys(warnings))}
+
+
+# ---- HTTP server -----------------------------------------------------------
+STATIC_DIR = ROOT / "webui_static"
+STATIC_TYPES = {".html": "text/html; charset=utf-8",
+                ".js": "text/javascript; charset=utf-8",
+                ".css": "text/css; charset=utf-8"}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "sastllm-webui"
+
+    # these are set on the server instance in serve()
+    @property
+    def store(self):
+        return self.server.store
+
+    @property
+    def runner(self):
+        return self.server.runner
+
+    def log_message(self, *a):
+        pass  # keep the console for the scan output only
+
+    # -- helpers --
+    def _local_request(self):
+        """Only our own page may talk to this server. The Host check stops DNS
+        rebinding (another site reading results), the Origin check stops another
+        site from uploading, starting or deleting through your browser."""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if self.headers.get("Host") not in hosts:
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin in {f"http://{h}" for h in hosts}
+
+    def _send(self, code, body=b"", ctype="application/octet-stream", extra=None):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj), "application/json")
+
+    def _err(self, code, msg):
+        self._json({"error": msg}, code)
+
+    def _job_from(self, parts):
+        return parts[2] if self.store.exists(parts[2]) else None
+
+    # -- routing --
+    def do_GET(self):
+        if not self._local_request():
+            return self._err(403, "local requests only")
+        u = urlparse(self.path)
+        path = u.path
+        if path == "/" or path == "/index.html":
+            return self._static("index.html")
+        if path.startswith("/static/"):
+            return self._static(path[len("/static/"):])
+        if path == "/api/jobs":
+            return self._json({"jobs": self.store.list(), "running": self.runner.current,
+                               "max_zip_bytes": MAX_ZIP_BYTES})
+
+        parts = [p for p in path.split("/") if p]
+        # /api/jobs/<id>[/results|/download/<f>]
+        if len(parts) >= 3 and parts[0] == "api" and parts[1] == "jobs":
+            job_id = self._job_from(parts)
+            if job_id is None:
+                return self._err(404, "no such job")
+            if len(parts) == 3:
+                return self._job_detail(job_id)
+            if len(parts) == 4 and parts[3] == "results":
+                res = read_results(self.store.out_dir(job_id))
+                return self._json({"results": res})
+            if len(parts) == 5 and parts[3] == "download":
+                return self._download(job_id, parts[4])
+        return self._err(404, "not found")
+
+    def do_POST(self):
+        if not self._local_request():
+            return self._err(403, "local requests only")
+        u = urlparse(self.path)
+        parts = [p for p in u.path.split("/") if p]
+        if u.path == "/api/upload":
+            return self._upload(parse_qs(u.query))
+        if len(parts) == 4 and parts[0] == "api" and parts[1] == "jobs":
+            job_id = self._job_from(parts)
+            if job_id is None:
+                return self._err(404, "no such job")
+            action = parts[3]
+            if action == "start":
+                return self._start(job_id)
+            if action == "stop":
+                return self._stop(job_id)
+            if action == "delete":
+                return self._delete(job_id)
+        return self._err(404, "not found")
+
+    # -- static --
+    def _static(self, rel):
+        rel = rel.lstrip("/")
+        target = (STATIC_DIR / rel).resolve()
+        if STATIC_DIR.resolve() not in target.parents or not target.is_file():
+            return self._err(404, "not found")
+        ctype = STATIC_TYPES.get(target.suffix, "application/octet-stream")
+        self._send(200, target.read_bytes(), ctype)
+
+    # -- upload (raw zip body; filename in ?name=) --
+    def _upload(self, query):
+        name = (query.get("name") or ["project.zip"])[0]
+        name = os.path.basename(name) or "project.zip"
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._err(400, "bad Content-Length")
+        if length <= 0:
+            return self._err(400, "empty upload")
+        if length > MAX_ZIP_BYTES:
+            return self._err(413, f"zip over the {MAX_ZIP_BYTES}-byte limit")
+
+        job_id = self.store.create(name)
+        zip_path = self.store.job_dir(job_id) / "upload.zip"
+        remaining = length
+        with open(zip_path, "wb") as f:
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    break
+                f.write(chunk)
+                remaining -= len(chunk)
+        try:
+            info = safe_extract(zip_path, self.store.code_dir(job_id))
+        except ExtractError as e:
+            self.store.delete(job_id)
+            return self._err(400, f"rejected zip: {e}")
+        finally:
+            zip_path.unlink(missing_ok=True)
+        self.store.set_state(job_id, "new", extracted=info)
+        return self._json({"job": self.store.meta(job_id)})
+
+    def _start(self, job_id):
+        try:
+            self.runner.start(job_id)
+        except RuntimeError as e:
+            return self._err(409, str(e))
+        return self._json({"job": self.store.meta(job_id)})
+
+    def _stop(self, job_id):
+        ok = self.runner.stop(job_id)
+        return self._json({"stopped": ok, "job": self.store.meta(job_id)})
+
+    def _delete(self, job_id):
+        try:
+            self.runner.delete(job_id)
+        except RuntimeError as e:
+            return self._err(409, str(e))
+        return self._json({"deleted": True})
+
+    def _job_detail(self, job_id):
+        meta = self.store.meta(job_id)
+        log = self.store.log_path(job_id)
+        text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+        progress = parse_progress(text) if text else None
+        out = self.store.out_dir(job_id)
+        return self._json({
+            "job": meta,
+            "progress": progress,
+            "log_tail": "\n".join(text.splitlines()[-12:]),
+            "has_report": (out / "report.md").exists(),
+            "has_findings": (out / "findings.json").exists(),
+            "has_results": (out / "final_result.json").exists(),
+        })
+
+    def _download(self, job_id, fname):
+        allowed = {"report.md": "text/markdown; charset=utf-8",
+                   "findings.json": "application/json"}
+        if fname not in allowed:
+            return self._err(404, "not downloadable")
+        target = self.store.out_dir(job_id) / fname
+        if not target.is_file():
+            return self._err(404, "not ready")
+        self._send(200, target.read_bytes(), allowed[fname],
+                   extra={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
+def make_server(port, jobs_root):
+    """Bind to 127.0.0.1 (never another address) and attach the job store."""
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd.store = JobStore(jobs_root)
+    httpd.runner = Runner(httpd.store)
+    return httpd
+
+
+def _interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
+def serve(port=8005, jobs_root=None):
+    httpd = make_server(port, jobs_root or DEFAULT_JOBS)  # binds first: a second copy fails here
+    httpd.runner.reconcile_startup()
+    # A real SIGINT handler even if started with "&": the scan inherits the default
+    # and Stop works. SIGTERM and a closed terminal also stop the running scan.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, _interrupt)
+    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
+        signal.signal(signal.SIGHUP, _interrupt)
+    print(f"sastllm web UI on http://127.0.0.1:{httpd.server_address[1]}/  (jobs in {httpd.store.root})")
+    print("Local only. Nothing is sent to the internet. Press Ctrl+C to stop.", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping.")
+    finally:
+        if httpd.runner.current:
+            print("Stopping the running scan ...", flush=True)
+            httpd.runner.stop(httpd.runner.current)
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description="Local web UI for sastllm (binds to 127.0.0.1).")
+    ap.add_argument("--port", type=int, default=8005)
+    ap.add_argument("--jobs", default=None, help=f"jobs folder (default {DEFAULT_JOBS})")
+    args = ap.parse_args()
+    serve(args.port, args.jobs)

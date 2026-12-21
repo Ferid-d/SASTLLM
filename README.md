@@ -61,6 +61,12 @@ python3 sastllm.py FOLDER_TO_SCAN --combine --protect-v2 --out OUTPUT_FOLDER
 
 A scan reads files only; it never runs the code. Semgrep, Gitleaks and the model all run on your machine.
 
+## Web UI
+
+Start `python3 webui.py` in the repo folder and open http://127.0.0.1:8005/ to upload a zip of a PHP project, scan it and read the verdicts.
+It listens on 127.0.0.1 only and needs no extra packages; uploaded code and results stay in `~/.sastllm/webui_jobs` until you delete the job.
+One scan runs at a time and continues across page reloads; stopping the server (Ctrl+C) also stops the scan.
+
 ## Results
 
 Results are LLM-assisted. Review each finding before you act on it.

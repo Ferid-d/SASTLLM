@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>sastllm</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <a href="#">sastllm</a>
+    <span>local PHP security scan &middot; nothing leaves this machine</span>
+  </header>
+  <main>
+    <p id="error" class="box bad" hidden></p>
+
+    <section id="home">
+      <h2>Upload a PHP project</h2>
+      <form id="upload">
+        <input type="file" id="zip" accept=".zip" required>
+        <button type="submit">Upload zip</button>
+      </form>
+      <p class="hint" id="upload-status"></p>
+
+      <h2>Jobs</h2>
+      <table id="jobs">
+        <thead><tr><th>Project</th><th>Uploaded</th><th>State</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="hint" id="no-jobs" hidden>No jobs yet.</p>
+    </section>
+
+    <section id="job" hidden>
+      <p><a href="#">&larr; All jobs</a></p>
+      <h2 id="job-name"></h2>
+      <p id="job-state"></p>
+      <p>
+        <button id="start">Start scan</button>
+        <button id="stop">Stop</button>
+        <button id="delete" class="danger">Delete job and code</button>
+      </p>
+
+      <div id="progress" hidden>
+        <p id="phase"></p>
+        <progress id="bar" max="100" value="0"></progress>
+        <p id="counts"></p>
+      </div>
+
+      <p id="downloads" hidden>
+        <a id="dl-report" download>Download report.md</a>
+        <a id="dl-findings" download>Download findings.json</a>
+      </p>
+
+      <div id="results" hidden>
+        <h3>Final verdict</h3>
+        <p class="hint">LLM-assisted. Review each finding before you act on it. CLEAN files are not listed; CLEAN does not prove a file is safe.</p>
+        <ul id="warnings" class="box bad" hidden></ul>
+        <p id="summary"></p>
+        <table id="verdicts">
+          <thead><tr><th>File</th><th>Verdict</th><th>Source</th><th>Line</th><th>Evidence</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <details id="log-box">
+        <summary>Last log lines</summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
