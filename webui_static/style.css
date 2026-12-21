@@ -29,8 +29,14 @@ h1 { font-size: 26px; line-height: 1.25; overflow-wrap: anywhere; }
 main section, #results, #dashboard { display: flex; flex-direction: column; gap: 14px; }
 
 .sidebar { align-self: stretch; padding: 16px 12px; }
-.side-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 2px 12px; }
-.side-head h2 { font-size: 18px; }
+/* header row: logo at the left edge, title, help button at the right; all on one line */
+.side-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); container-type: inline-size; }
+.side-head .logo { flex: none; }
+.side-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
+/* too narrow for all three: the title goes (screen readers still get it), the button stays */
+@container (max-width: 234px) {
+  .side-head h2 { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
 .logo { border-radius: 8px; }
 .sidebar a { display: block; position: relative; padding: 10px 14px 10px 20px; border-radius: 10px; color: var(--ink-2); text-decoration: none; overflow-wrap: anywhere; }
 .sidebar a small { display: block; color: var(--muted); font-size: 12px; }
@@ -154,8 +160,9 @@ code { font-family: ui-monospace, monospace; font-size: 13px; }
 .wide-window { max-width: 1500px; }
 
 /* information panel and tooltips */
-.icon-button { flex: none; justify-content: center; width: 80px; height: 80px; margin-left: auto; padding: 0; border-radius: 16px; }
-.icon-button:hover { background: var(--soft); }
+.icon-button { flex: 0 1 80px; min-width: 56px; justify-content: center; width: 80px; height: 52px; margin-left: auto; padding: 0; background: var(--soft); border: 1px solid #d9ccff; border-radius: 14px; transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out, transform 160ms ease-out; }
+.icon-button:hover { background: #e6ddfd; border-color: #bda8fe; box-shadow: 0 5px 14px rgba(107, 52, 253, .22); transform: translateY(-1px); }
+.icon-button:active { transform: none; box-shadow: none; }
 #help { position: fixed; inset: 0 0 0 auto; width: min(440px, 100%); height: 100%; max-height: 100%; margin: 0; padding: 20px 22px; border: 0; color: var(--ink); background: #fff; box-shadow: -14px 0 34px rgba(27, 21, 48, .18); overflow-y: auto; }
 #help::backdrop { background: rgba(27, 21, 48, .35); }
 /* slide in from the right with a fade, and back out; help.js waits for the way out */
@@ -169,13 +176,8 @@ code { font-family: ui-monospace, monospace; font-size: 13px; }
 @keyframes dim-out { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   #help[open], #help[open]::backdrop, #help[open].closing, #help[open].closing::backdrop { animation: none; }
-}
-@media (max-width: 420px) {
-  .side-head .logo { width: 64px; height: auto; }
-}
-@media (max-width: 360px) {
-  .side-head .logo { width: 52px; }
-  .side-head .icon-button { width: 72px; height: 72px; }
+  .icon-button { transition: none; }
+  .icon-button:hover { transform: none; }
 }
 .help-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .help-head h2 { font-size: 19px; }
