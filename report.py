@@ -260,6 +260,8 @@ def write_reports(out_dir, target, items, tool_results, meta, labels_path=None):
     for w in meta.get("warnings", []):
         md.insert(8, f"> **Warning:** {w}")
         md.insert(9, "")
+    if meta.get("remote"):
+        md[2:2] = combine.remote_notice(meta["remote"])
     notes = [(r["tool"], n) for r in tool_results for n in r["notes"]]
     if notes:
         md += ["", "Notes:", ""]

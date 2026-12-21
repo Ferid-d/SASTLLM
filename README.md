@@ -1,6 +1,6 @@
 # sastllm
 
-sastllm is a local security scanner for PHP code. Semgrep and Gitleaks first search the files for possible bugs and leaked secrets. A local AI model (Ollama, `qwen2.5-coder:7b`) then reads every file and reviews each finding. The model must give the exact line of code as evidence, and the tool checks that this line really exists in the file. At the end, you get one verdict per file. Everything runs on your machine, so your code never leaves it.
+sastllm is a local security scanner for PHP code. Semgrep and Gitleaks first search the files for possible bugs and leaked secrets. A local AI model (Ollama, `qwen2.5-coder:7b`) then reads every file and reviews each finding. The model must give the exact line of code as evidence, and the tool checks that this line really exists in the file. At the end, you get one verdict per file. By default everything runs on your machine, so your code never leaves it (see [Remote model](#remote-model-optional) for the one exception, which you have to ask for).
 
 ## Requirements
 
@@ -66,6 +66,30 @@ A scan reads files only; it never runs the code. Semgrep, Gitleaks and the model
 Start `python3 webui.py` in the repo folder and open http://127.0.0.1:8005/ to upload a zip of a PHP project, scan it and read the verdicts.
 It listens on 127.0.0.1 only and needs no extra packages; uploaded code and results stay in `~/.sastllm/webui_jobs` until you delete the job.
 One scan runs at a time and continues across page reloads; stopping the server (Ctrl+C) also stops the scan.
+
+## Remote model (optional)
+
+> **Warning: this sends your source code to an external service.** Every code file is sent **in full**, not only
+> snippets, including any password or key written in it. Values that Gitleaks finds are masked, but Gitleaks does
+> not find everything. Only use it for code you are allowed to share, and read the provider's data terms.
+> It costs money per request.
+
+It is off by default. To scan with Claude:
+
+```sh
+pip install -r requirements-remote.txt
+export SASTLLM_API_KEY=...     # read from this variable only; never written to a file, report or log
+python3 sastllm.py ./project --combine --llm-provider anthropic --allow-remote
+```
+
+- Without `--allow-remote` nothing is sent. The default model is `claude-sonnet-5-5`; change it with `--model`.
+- `report.md` starts with a **REMOTE MODE** notice, and `findings.json` records provider, model and token counts.
+  Files or findings that were not checked are listed under **INCOMPLETE**; CLEAN means nothing for those.
+- There is **no yes/no score** (the Claude API gives no token probabilities), so every file gets the full question.
+- A call is tried 3 times at most. A wrong key, a billing problem, 5 failed calls in a row or `--max-requests`
+  (default 500) stops the scan, writes a partial report and exits with code 3.
+- A request that Claude declines is answered by its automatic fallback model; such answers are marked.
+- **The measured results below are for the local model only.** They do not apply to a remote model.
 
 ## Results
 

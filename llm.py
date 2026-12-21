@@ -221,7 +221,22 @@ ROLE_SCHEMA = {
 }
 
 
+# Set by sastllm.py for --llm-provider (see providers.py). None = the local Ollama.
+REMOTE = None
+
+
+def request_failed(error):
+    return f"{REMOTE.label if REMOTE else 'Ollama'} request failed: {error}"
+
+
+def fallback_model_used():
+    """The model that answered instead of the requested one (remote mode only), else None."""
+    return REMOTE.last_served if REMOTE else None
+
+
 def ask_ollama(base_url, model, messages, timeout, schema=None, num_predict=NUM_PREDICT):
+    if REMOTE is not None:
+        return REMOTE.ask(model, messages, schema)
     payload = {
         "model": model,
         "messages": messages,
@@ -1029,12 +1044,16 @@ def _ask_review(finding, ctx, messages, base_url, model, timeout, cache, check):
         try:
             answer = ask_ollama(base_url, model, messages, timeout, schema=REVIEW_SCHEMA)
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, KeyError) as e:
-            last_error = f"Ollama request failed: {e}"
+            last_error = request_failed(e)
             continue
         review = parse_answer(answer)
         if review:
             cache.put(key, review)
-            return {**check(review, ctx, finding["path"]), "cached": False}, ""
+            result = {**check(review, ctx, finding["path"]), "cached": False}
+            if fallback_model_used():
+                result["note"] = (f"{result.get('note', '')} Answered by the fallback model "
+                                  f"{fallback_model_used()}.").strip()
+            return result, ""
     return None, last_error
 
 

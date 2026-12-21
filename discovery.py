@@ -241,7 +241,7 @@ def _ask(messages, base_url, model, timeout, cache, settings="", description_cha
             answer = llm.ask_ollama(base_url, model, messages, timeout,
                                     schema=DISCOVERY_SCHEMA, num_predict=DISCOVERY_NUM_PREDICT)
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, KeyError) as e:
-            error = f"Ollama request failed: {e}"
+            error = llm.request_failed(e)
             continue
         try:
             found = _normalize(json.loads(answer), description_chars)
@@ -249,6 +249,9 @@ def _ask(messages, base_url, model, timeout, cache, settings="", description_cha
             found = None
         if found is not None:
             cache.put(key, found)
+            if llm.fallback_model_used():
+                for v in found:
+                    v["served_by"] = llm.fallback_model_used()
             return found, False, ""
     return None, False, error
 
@@ -459,6 +462,8 @@ def discover_file(target, path, base_url, model, timeout, cache, strip=False, fa
             seen.add(key)
             if answered_by != model:
                 note = f"{note} {model} failed, so {answered_by} answered instead.".strip()
+            if v.get("served_by"):
+                note = f"{note} Answered by the fallback model {v['served_by']}.".strip()
             items.append({
                 "path": path, "line": line, "origin": "discovery",
                 "tools": ["llm-discovery"],

@@ -548,12 +548,34 @@ def replay(run_dir, target, labels_path=None, protections_path=None, protect_v2=
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
         (out / "combine_replay.json").write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
-        (out / "findings_replay.json").write_text(json.dumps({"findings": items}, indent=2, ensure_ascii=False), encoding="utf-8")
-        (out / "report_replay.md").write_text("\n".join(render_md(res)) + "\n", encoding="utf-8")
+        remote = (data.get("meta") or {}).get("remote")  # a stored remote run stays marked as one
+        kept = {"meta": {"remote": remote}} if remote else {}
+        (out / "findings_replay.json").write_text(json.dumps({**kept, "findings": items}, indent=2, ensure_ascii=False), encoding="utf-8")
+        notice = remote_notice(remote) if remote else []
+        (out / "report_replay.md").write_text("\n".join(notice + render_md(res)) + "\n", encoding="utf-8")
     return res
 
 
 # ---------------------------------------------------------------- report
+
+def remote_notice(remote):
+    """The lines at the top of a report whose run used a remote model (meta["remote"])."""
+    clean = lambda v: str(v).replace("`", "'").replace("\n", " ")
+    lines = [f"> **REMOTE MODE:** source code was sent to an external model provider "
+             f"(`{clean(remote.get('provider'))}`, `{clean(remote.get('host'))}`, "
+             f"model `{clean(remote.get('model'))}`).",
+             f"> {remote.get('masked_values', 0)} value(s) found by Gitleaks were masked. "
+             f"{remote.get('requests', 0)} request(s), {remote.get('fallback_answers', 0)} answered by a "
+             "fallback model. No yes/no score is used in remote mode.", ""]
+    unread, open_findings = remote.get("files_not_read") or [], remote.get("findings_not_reviewed") or 0
+    if remote.get("stopped") or unread or open_findings:
+        lines += [f"> **INCOMPLETE:** {len(unread)} file(s) were not read by the model and {open_findings} "
+                  "scanner finding(s) were not reviewed. **CLEAN means nothing for a file listed here.**"]
+        if remote.get("stopped"):
+            lines.append(f"> The scan stopped early: {clean(remote['stopped'])}")
+        lines += [f"> - `{clean(p)}`" for p in unread]
+        lines.append("")
+    return lines
 
 def render_md(res):
     md = ["## FINAL VERDICT", "",

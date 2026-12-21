@@ -21,6 +21,7 @@ What is included from others, and what the tool uses at run time:
 | Gitleaks | MIT | Runs locally. |
 | CodeQL CLI | GitHub CodeQL Terms | Optional: it runs only if you installed it, and `--combine` does not use it. CodeQL is free for open-source code and research, but its terms limit use on private/commercial code. It does not support PHP, so it adds nothing for PHP targets. Check the terms before you enable it. |
 | Ollama | MIT | Local model server. |
+| `anthropic` Python SDK | MIT | Optional (`requirements-remote.txt`), only for `--llm-provider anthropic`. The Claude API itself is a paid service under Anthropic's terms. |
 | Qwen2.5-Coder 7B / 14B | Apache-2.0 (per the model cards; verify on the model page) | Pulled with `ollama pull`. |
 
 ## Data used only for the stopped fine-tuning attempt (no data and no training code in this repository)

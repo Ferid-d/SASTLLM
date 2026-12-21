@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """sastllm: scan a project with Semgrep, CodeQL and Gitleaks, then let a local LLM
-(Ollama) review every finding. Code never leaves this machine.
+(Ollama) review every finding. Code never leaves this machine, unless you ask for a
+remote model with --llm-provider and --allow-remote.
 
 Usage:  python3 sastllm.py ./project
 """
 import argparse
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +18,7 @@ import combine
 import evaluate
 import feedback
 import llm
+import providers
 import report
 import scanners
 
@@ -85,7 +88,18 @@ def parse_args():
                    help="recompute the --combine verdicts from the findings.json of an earlier run in FOLDER. "
                         "Runs no scanner and no LLM; writes combine_replay.json, findings_replay.json and "
                         "report_replay.md into --out. Off by default")
-    p.add_argument("--model", default="qwen2.5-coder:7b", help="Ollama model name")
+    p.add_argument("--model", default=None,
+                   help="model name (default: qwen2.5-coder:7b with Ollama, "
+                        f"{providers.DEFAULT_CLAUDE_MODEL} with --llm-provider anthropic)")
+    p.add_argument("--llm-provider", choices=["ollama", "anthropic"], default="ollama",
+                   help="where the model runs. ollama (default): on this machine, nothing is sent. "
+                        "anthropic: the Claude API; your source code is sent there. Needs --allow-remote "
+                        f"and the API key in the environment variable {providers.KEY_VAR}")
+    p.add_argument("--allow-remote", action="store_true",
+                   help="confirm that your source code may be sent to the remote model provider")
+    p.add_argument("--max-requests", type=int, default=providers.DEFAULT_MAX_REQUESTS,
+                   help="remote mode: stop the scan after this many requests "
+                        f"(default {providers.DEFAULT_MAX_REQUESTS})")
     p.add_argument("--ollama-url", default="http://localhost:11434")
     p.add_argument("--out", default="sastllm-out", help="output folder (default: ./sastllm-out)")
     p.add_argument("--no-llm", action="store_true", help="only run the scanners, skip the LLM review")
@@ -128,6 +142,16 @@ def parse_args():
                         "the target folder). Answer keys for the test apps are in eval/")
     args = p.parse_args()
 
+    args.remote = args.llm_provider != "ollama" and not args.from_run
+    if args.model is None:
+        args.model = providers.DEFAULT_CLAUDE_MODEL if args.remote else "qwen2.5-coder:7b"
+    if args.remote:
+        if args.no_llm:
+            fail("--llm-provider anthropic and --no-llm contradict each other.")
+        if args.reason_first:
+            fail("--reason-first is only supported with Ollama.")
+        if args.yes_no_score or args.score_limit is not None:
+            fail("the yes/no score is only supported with Ollama: the Claude API gives no token probabilities.")
     if args.protect_v2 and not (args.combine or args.from_run):
         fail("--protect-v2 only works with --combine or --from-run.")
     no_scanners = args.tools is not None and args.tools.strip().lower() == "none"
@@ -141,7 +165,7 @@ def parse_args():
         if args.tools is None:
             args.tools = "semgrep,gitleaks"
         args.discover = True
-        args.yes_no_score = True
+        args.yes_no_score = not args.remote  # without token probabilities every file gets the full question
         # --combine defaults (the setup all measurements used). Passing the old flags changes nothing.
         for on, off, name in ((args.strip_comments, args.keep_comments, "--strip-comments/--keep-comments"),
                               (args.hide_paths, args.show_paths, "--hide-paths/--show-paths"),
@@ -195,7 +219,81 @@ def fail(message):
     sys.exit(2)
 
 
+def make_provider(args, key):
+    return providers.AnthropicProvider(key, args.model, max_requests=args.max_requests,
+                                       timeout=args.llm_timeout)
+
+
+def remote_warning(args, target, file_count):
+    print("=" * 72, file=sys.stderr)
+    print(f"REMOTE MODE: your source code will be SENT TO AN EXTERNAL SERVICE ({args.llm_provider}).\n"
+          f"Code files of {target} ({file_count}) are sent in full, not only snippets,\n"
+          "including comments unless they are stripped, and any passwords or keys in them.\n"
+          "What Gitleaks finds is masked, but it does not find everything.\n"
+          "The provider's terms for storing and using your data apply.", file=sys.stderr)
+    print("=" * 72, file=sys.stderr, flush=True)
+
+
+def start_remote(args, target, key):
+    """Warning, consent and key check, before anything is sent. Returns the provider."""
+    remote_warning(args, target, len(discovery.list_files(target, Path(args.out).expanduser().resolve())))
+    if not args.allow_remote:
+        fail("nothing was sent. To send your code to the remote model, add --allow-remote.")
+    if not key:
+        fail(f"set the API key in the environment variable {providers.KEY_VAR}.")
+    try:
+        provider = make_provider(args, key)
+        for model in dict.fromkeys(m for m in (args.model, args.second_opinion_model, args.fallback_model) if m):
+            provider.check(model)
+    except providers.RemoteStop as e:
+        fail(str(e))
+    return provider
+
+
+def mask_secrets(provider, args, target, out_dir, tools, results):
+    """Hide what Gitleaks found from every prompt. Stops when Gitleaks did not work."""
+    if "gitleaks" not in tools:
+        print("WARNING: Gitleaks is not selected, so NO secrets are masked before the code is sent.")
+        return
+    status = next(r["status"] for r in results if r["tool"] == "gitleaks")
+    if status != "ok":
+        fail(f"Gitleaks was {status}, so secrets cannot be masked. No code was sent. "
+             "Fix Gitleaks, or leave it out of --tools to send the code without masking.")
+    provider.masker = providers.Masker(providers.secrets_from_gitleaks(out_dir / "gitleaks.json", target))
+    print(f"Masking {len(provider.masker.secrets)} value(s) found by Gitleaks before anything is sent.")
+
+
+def finish_remote(provider, meta, items, out_dir, target, args, only_files, stopped):
+    """The facts of a remote run, and everything that was not checked."""
+    remote = meta["remote"]
+    read = set(remote.pop("read", []))
+    failed = (meta.get("discovery") or {}).get("failed_files") or []
+    unread = []
+    if args.discover_requested:
+        unread = sorted({p for p in discovery.list_files(target, out_dir, only=only_files) if p not in read}
+                        | set(failed))
+    not_reviewed = sum(1 for it in items if it.get("origin") != "discovery" and (
+        it["review"]["verdict"] == "NOT_REVIEWED" or "LLM review failed" in it["review"].get("note", "")))
+    remote.update(provider.facts(), stopped=stopped, files_not_read=unread,
+                  findings_not_reviewed=not_reviewed)
+    if stopped or unread or not_reviewed:
+        meta["warnings"].append(
+            f"INCOMPLETE: {len(unread)} file(s) were not read by the model and {not_reviewed} scanner "
+            "finding(s) were not reviewed" + (f" (the scan stopped: {stopped})" if stopped else "")
+            + ". CLEAN means nothing for a file that was not read.")
+
+
 def main():
+    llm.REMOTE = None
+    try:
+        run()
+    finally:
+        llm.REMOTE = None
+
+
+def run():
+    # read once and removed, so Semgrep, Gitleaks and other child processes never get it
+    key = os.environ.pop(providers.KEY_VAR, "")
     if len(sys.argv) > 1 and sys.argv[1] == "feedback":
         sys.exit(feedback.main(sys.argv[2:]))
     args = parse_args()
@@ -278,12 +376,15 @@ def main():
         warnings.append(f"The folder has {total_files} file(s) but none with a known source or config "
                         f"extension, so an empty result does NOT mean the code is clean.")
 
+    # Remote mode: warning, consent and key check before anything is written or sent.
+    provider = llm.REMOTE = start_remote(args, target, key) if args.remote else None
+
     out_dir = Path(args.out).expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # Check the LLM(s) first, so a long scan is not wasted on a missing model.
     use_llm = not args.no_llm
-    if use_llm:
+    if use_llm and not provider:
         try:
             llm.check_ollama(args.ollama_url, args.model)
             if args.second_opinion_model:
@@ -302,6 +403,7 @@ def main():
     print(f"Output : {out_dir}")
     print(f"Tools  : {', '.join(tools) or 'none (discovery only)'}")
     print(f"LLM    : {args.model if use_llm else 'off'}"
+          + (f" via {provider.name} ({provider.host}), REMOTE" if provider else "")
           + (f" + {args.second_opinion_model} ({args.second_opinion if tools else 'all discovery findings'})"
              if use_llm and args.second_opinion_model else "")
           + (f" | fallback {args.fallback_model}" if use_llm and args.fallback_model else " | no fallback model")
@@ -348,6 +450,9 @@ def main():
         # again at the end, and in report.md), not just a note buried in the scan log.
         warnings.append(f"{t.capitalize()} FAILED, results are incomplete.")
 
+    if provider:
+        mask_secrets(provider, args, target, out_dir, tools, results)
+
     # 2. Merge findings from all tools.
     items = scanners.merge_findings(results, out_dir, target)
     if tools:
@@ -366,8 +471,14 @@ def main():
     meta = {"date": report.now(), "target": str(target), "tools": tools, "llm": use_llm,
             "model": args.model, "seconds": 0.0, "warnings": warnings}
     roles = {}  # file path -> role, so each file is classified only once
+    stopped = ""  # remote mode: why the scan stopped early
+    args.discover_requested = args.discover
+    if provider:
+        meta["remote"] = {**provider.facts(), "read": []}
     if use_llm:
-        cache = llm.Cache(out_dir / "llm_cache.json", enabled=not args.no_cache)
+        cache_file = out_dir / "llm_cache.json"
+        cache = (providers.RemoteCache(provider, cache_file, enabled=not args.no_cache) if provider
+                 else llm.Cache(cache_file, enabled=not args.no_cache))
     if use_llm and items:
         todo = items[: args.max_findings] if args.max_findings > 0 else items
         print(f"Reviewing {len(todo)} finding(s) with {args.model} ...")
@@ -394,7 +505,8 @@ def main():
                     # Both models answer first, without the evidence check, so that every
                     # finding the first model marked FALSE_POSITIVE still goes to the second
                     # model. The evidence check runs after the second opinion.
-                    ex = fb.examples(it) if fb is not None else None
+                    # feedback examples can hold code of other projects, so they are never sent out
+                    ex = fb.examples(it) if fb is not None and not provider else None
                     it["review"] = llm.review_finding(it, target, args.ollama_url, args.model,
                                                       args.llm_timeout, cache, strip=args.strip_comments,
                                                       evidence_check=False,
@@ -435,10 +547,14 @@ def main():
         except KeyboardInterrupt:
             print("\nStopped by user. Writing the report with the findings reviewed so far.")
             args.discover = False
+        except providers.RemoteStop as e:
+            stopped = str(e)
+            print(f"\nSTOPPED: {stopped}. Writing the report with the findings reviewed so far.")
+            args.discover = False
 
     # 3b. LLM discovery: the model reads each code file and lists bugs on its own.
     if use_llm and args.discover:
-        run_discovery(args, target, out_dir, items, results, meta, cache, roles, only_files)
+        stopped = run_discovery(args, target, out_dir, items, results, meta, cache, roles, only_files) or ""
         for w in meta.get("discovery_warnings", []):
             warnings.append(w)
             print(f"WARNING: {w}")
@@ -464,6 +580,9 @@ def main():
             it["review"].pop("cached", None)
             if "file_role" in it:
                 it["file_role"].pop("cached", None)
+
+    if provider:
+        finish_remote(provider, meta, items, out_dir, target, args, only_files, stopped)
 
     # 4. Reports.
     meta["seconds"] = time.time() - start
@@ -493,6 +612,16 @@ def main():
         print(f"  WARNING: {t.capitalize()} FAILED, results are incomplete. See report.md for details.")
     for w in meta.get("discovery_warnings", []):
         print(f"  WARNING: {w}")
+    if provider:
+        remote = meta["remote"]
+        print(f"  Remote: {remote['requests']} request(s), {remote['input_tokens']} input and "
+              f"{remote['output_tokens']} output tokens, {remote['refusals']} refused, "
+              f"{remote['fallback_answers']} answered by a fallback model")
+        for w in warnings:
+            if w.startswith("INCOMPLETE"):
+                print(f"  WARNING: {w}")
+        if stopped:
+            sys.exit(3)
 
 
 def replay_run(args, target, labels_path, fb=None):
@@ -529,6 +658,7 @@ def run_discovery(args, target, out_dir, items, results, meta, cache, roles, onl
             "scores": {}, "below_limit": {}, "score_failed_files": [],
             "reason_first": args.reason_first}
     reasoning = {}  # path -> the model's reasoning text, one per file part
+    stopped = ""
     meta["discovery"] = info
     print(f"\nDiscovery: reading {len(files)} file(s) with {args.model} ...")
     next_id = max((it["id"] for it in items), default=0) + 1
@@ -599,9 +729,15 @@ def run_discovery(args, target, out_dir, items, results, meta, cache, roles, onl
             tag = " (cached)" if cached else f" {time.time() - t0:.0f}s"
             print(f"  [{n}/{len(files)}] {path}  {shown}{tag}  "
                   f"(ETA {int(eta_sec // 60)}m{int(eta_sec % 60):02d}s)")
+            if "remote" in meta:
+                meta["remote"]["read"].append(path)
             report.checkpoint(out_dir, items, results, meta)
     except KeyboardInterrupt:
         print("\nStopped by user. Writing the report with the files read so far.")
+        meta.setdefault("discovery_warnings", []).append("Discovery was stopped before reading every file, numbers are not final.")
+    except providers.RemoteStop as e:
+        stopped = str(e)
+        print(f"\nSTOPPED: {stopped}. Writing the report with the files read so far.")
         meta.setdefault("discovery_warnings", []).append("Discovery was stopped before reading every file, numbers are not final.")
     if args.hide_paths:
         print(f"Hidden paths: {info['prompts_with_real_name']} of {info['parts']} prompt(s) still "
@@ -616,6 +752,7 @@ def run_discovery(args, target, out_dir, items, results, meta, cache, roles, onl
     if info["failed_files"]:
         meta.setdefault("discovery_warnings", []).append(f"Discovery FAILED on {len(info['failed_files'])} file(s); they count as "
                         "nothing found. See the LLM discovery section of report.md.")
+    return stopped
 
 
 def second_opinion_discovery(args, target, it, cache):
