@@ -8,6 +8,7 @@ import html
 import json
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 import llm
 from combine import LINE_DISTANCE, VERDICTS
@@ -245,16 +246,17 @@ def _duration(seconds):
     return f"{minutes}m{secs:02d}s"
 
 
-def _badge(verdict):
+def badge(verdict):
     v = esc(verdict)
     return f'<span class="badge v-{v}"><span class="swatch"></span>{v}</span>'
 
 
-def _finding_html(e):
+def _finding_html(e, job_id):
+    link = f'/jobs/{job_id}/file?path={quote(e["file"], safe="")}#L{int(e["line"])}'
     lines = ", ".join(str(n) for n in e["lines"])
     out = [f'<article class="finding" data-verdict="{esc(e["verdict"])}" data-file="{esc(e["file"].lower())}">',
            f'<h3>{esc(e["name"])}</h3>',
-           f'<p class="where"><code>{esc(e["file"])}</code> · line {esc(lines)} · {_badge(e["verdict"])}'
+           f'<p class="where"><a class="file" href="{esc(link)}"><code>{esc(e["file"])}</code></a> · line {esc(lines)} · {badge(e["verdict"])}'
            f' · found by {esc(e["source"])}</p>']
     if e["snippet"]:
         out.append('<pre class="source">' + "".join(
@@ -312,9 +314,9 @@ def render_page(report, job, warnings=()):
             '<p class="hint">Explanations and fixes are written by the local model and are not verified. '
             'The evidence line is checked in the file.</p>',
             '<h4>Findings by verdict</h4>', '<p class="tags">']
-    out += [f'<span class="tag">{_badge(v)} <b>{n}</b></span>' for v, n in per_verdict.items()]
+    out += [f'<span class="tag">{badge(v)} <b>{n}</b></span>' for v, n in per_verdict.items()]
     out += ['</p>', '<h4>Files by verdict</h4>', '<p class="tags">']
-    out += [f'<span class="tag">{_badge(v)} <b>{esc(report["file_counts"].get(v, 0))}</b></span>'
+    out += [f'<span class="tag">{badge(v)} <b>{esc(report["file_counts"].get(v, 0))}</b></span>'
             for v in VERDICTS]
     out += ['</p>', '<h4>Findings by category</h4>', '<p class="tags">']
     for name, (main, lower) in groups.items():
@@ -341,10 +343,10 @@ def render_page(report, job, warnings=()):
                 if lower else "")
         out.append(f'<section class="card category" id="{_slug(name)}">'
                    f'<h2>{esc(name)} <span class="count">{len(main)}</span>{more}</h2>')
-        out += [_finding_html(e) for e in main]
+        out += [_finding_html(e, job["id"]) for e in main]
         if lower:
             out.append(f'<details class="lower" id="{_slug(name)}-lower"><summary>Lower priority</summary>')
-            out += [_finding_html(e) for e in lower]
+            out += [_finding_html(e, job["id"]) for e in lower]
             out.append("</details>")
         out.append("</section>")
     out += ['</div>', '</div>', '<script src="/static/report.js"></script>', '</body>', '</html>']

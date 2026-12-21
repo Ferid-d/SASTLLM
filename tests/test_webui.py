@@ -17,11 +17,13 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import webui  # noqa: E402
 import webui_report as wr  # noqa: E402
+import webui_viewer as viewer  # noqa: E402
 
 
 class TempCase(unittest.TestCase):
@@ -507,6 +509,134 @@ class HttpTests(TempCase):
         self.assertEqual(self.request("GET", "/static/../webui.py")[0], 404)
         self.assertEqual(self.request("GET", "/static/app.js")[0], 200)
         self.assertEqual(self.request("GET", "/static/logo.png")[1][:4], b"\x89PNG")
+
+
+class ViewerPathTests(TempCase):
+    def setUp(self):
+        super().setUp()
+        self.code = self.tmp / "code"
+        (self.code / "sub").mkdir(parents=True)
+        (self.code / "sub" / "a.php").write_text("<?php")
+        (self.tmp / "secret.txt").write_text("outside")
+        (self.code / "link.txt").symlink_to(self.tmp / "secret.txt")
+        (self.code / "linkdir").symlink_to(self.tmp)
+        (self.code / "inside.php").symlink_to(self.code / "sub" / "a.php")
+
+    def test_file_inside_is_allowed(self):
+        self.assertEqual(viewer.resolve_file(self.code, "sub/a.php"), (self.code / "sub" / "a.php").resolve())
+
+    def test_escapes_are_refused(self):
+        for rel in ("../secret.txt", "sub/../../secret.txt", "sub/../sub/a.php", str(self.tmp / "secret.txt"),
+                    "/etc/passwd", "\\etc\\passwd", "C:/x", "", ".", "sub", "missing.php", "a\0b",
+                    "x" * 5000):
+            with self.subTest(rel=rel[:40]), self.assertRaises(viewer.ViewError):
+                viewer.resolve_file(self.code, rel)
+
+    def test_symlinks_are_refused(self):
+        for rel in ("link.txt", "linkdir/secret.txt", "inside.php"):
+            with self.subTest(rel=rel), self.assertRaisesRegex(viewer.ViewError, "No such file"):
+                viewer.resolve_file(self.code, rel)
+
+    def test_size_line_and_binary_limits(self):
+        path = self.tmp / "f"
+        path.write_bytes(b"x" * 101)
+        with self.assertRaisesRegex(viewer.ViewError, "larger than"):
+            viewer.read_lines(path, max_bytes=100)
+        self.assertEqual(len(viewer.read_lines(path, max_bytes=101)), 1)
+        path.write_bytes(b"\n" * 11)
+        with self.assertRaisesRegex(viewer.ViewError, "more than 10 lines"):
+            viewer.read_lines(path, max_lines=10)
+        path.write_bytes(b"GIF89a\0\0")
+        with self.assertRaisesRegex(viewer.ViewError, "binary"):
+            viewer.read_lines(path)
+
+
+class ViewerHttpTests(TempCase):
+    BAD = "<script>alert(1)</script>"
+
+    def setUp(self):
+        super().setUp()
+        self.httpd = webui.make_server(0, self.tmp / "jobs")
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        store = self.httpd.store
+        self.job = store.create("p.zip")
+        self.code = store.code_dir(self.job)
+        (self.code / "a.php").write_text(f"<?php\necho '{self.BAD}';\n</span></pre>\n")
+        item = finding(1, 2, ["CWE-79"], f"XSS {self.BAD}")
+        write_scan(store.out_dir(self.job), [item])
+        store.set_state(self.job, "done")
+
+    def get(self, kind, path, job=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
+        self.addCleanup(conn.close)
+        conn.request("GET", f"/jobs/{job or self.job}/{kind}?path={path}")
+        res = conn.getresponse()
+        return res.status, dict(res.getheaders()), res.read().decode("utf-8", "replace")
+
+    def test_view_escapes_the_file_and_marks_the_line(self):
+        status, headers, page = self.get("file", "a.php")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        self.assertNotIn("<script", page)  # the viewer has no script of its own either
+        self.assertIn("echo &#x27;&lt;script&gt;alert(1)&lt;/script&gt;&#x27;;", page)
+        self.assertIn("&lt;/span&gt;&lt;/pre&gt;", page)
+        self.assertIn('<span id="L2" class="row flagged">', page)
+        self.assertIn('<a href="#L2"><b>line 2</b> XSS &lt;script&gt;', page)
+        self.assertIn("Back to results", page)
+        self.assertIn("Download file", page)
+
+    def test_download_is_plain_text_attachment(self):
+        status, headers, body = self.get("raw", "a.php")
+        self.assertEqual((status, body), (200, (self.code / "a.php").read_text()))
+        self.assertEqual(headers["Content-Type"], "text/plain; charset=utf-8")
+        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        self.assertTrue(headers["Content-Disposition"].startswith("attachment;"))
+
+    def test_hostile_file_name_cannot_add_headers(self):
+        name = 'a"\r\nSet-Cookie: x=1.php'
+        (self.code / name).write_text("x")
+        status, headers, _ = self.get("raw", quote(name, safe=""))
+        self.assertEqual(status, 200)
+        self.assertNotIn("Set-Cookie", headers)
+        self.assertNotIn('"\r', headers["Content-Disposition"])
+
+    def test_paths_leaving_the_folder_are_refused_over_http(self):
+        (self.tmp / "secret.txt").write_text("TOPSECRET")
+        (self.code / "link.txt").symlink_to(self.tmp / "secret.txt")
+        for path in ("../meta.json", "%2e%2e%2fmeta.json", "..%2f..%2f..%2fsecret.txt",
+                     quote(str(self.tmp / "secret.txt"), safe=""), "link.txt"):
+            for kind in ("file", "raw"):
+                with self.subTest(kind=kind, path=path):
+                    status, _, body = self.get(kind, path)
+                    self.assertEqual(status, 404)
+                    self.assertNotIn("TOPSECRET", body)
+                    self.assertNotIn('"state"', body)
+
+    def test_large_and_binary_files_show_a_message(self):
+        (self.code / "big.php").write_text("SECRETWORD\n" * 120000)
+        (self.code / "img.png").write_bytes(b"\x89PNG\0\0SECRETWORD")
+        for name, text in (("big.php", "larger than 1024 KB"), ("img.png", "binary file")):
+            status, _, page = self.get("file", name)
+            self.assertEqual(status, 200)
+            self.assertIn(text, page)
+            self.assertNotIn("SECRETWORD", page)
+
+    def test_deleted_job_and_deleted_code(self):
+        shutil.rmtree(self.code)
+        for kind in ("file", "raw"):
+            status, _, page = self.get(kind, "a.php")
+            self.assertEqual(status, 404)
+            self.assertIn("The uploaded code was deleted", page)
+        self.httpd.runner.delete(self.job)
+        self.assertIn("The uploaded code was deleted", self.get("file", "a.php")[2])
+        self.assertEqual(self.get("file", "a.php", job="..")[0], 404)
+
+    def test_results_page_links_each_file_name(self):
+        report = wr.build_report(self.httpd.store.out_dir(self.job), self.code)
+        page = wr.render_page(report, self.httpd.store.meta(self.job))
+        self.assertIn(f'href="/jobs/{self.job}/file?path=a.php#L2"><code>a.php</code></a>', page)
 
 
 if __name__ == "__main__":

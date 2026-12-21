@@ -35,10 +35,11 @@ import zipfile
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import quote, urlparse, parse_qs
 
 import discovery
 import webui_report
+import webui_viewer
 from combine import VERDICTS
 
 ROOT = Path(__file__).resolve().parent
@@ -510,6 +511,10 @@ class Handler(BaseHTTPRequestHandler):
         # /jobs/<id>/report: the findings by category, as a page
         if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "report":
             return self._report_page(parts[1])
+        # /jobs/<id>/file?path=... shows one uploaded file, /jobs/<id>/raw downloads it
+        if len(parts) == 3 and parts[0] == "jobs" and parts[2] in ("file", "raw"):
+            rel = (parse_qs(u.query).get("path") or [""])[0]
+            return self._file(parts[1], rel, download=parts[2] == "raw")
         # /api/jobs/<id>[/results|/download/<f>]
         if len(parts) >= 3 and parts[0] == "api" and parts[1] == "jobs":
             job_id = self._job_from(parts)
@@ -638,6 +643,50 @@ class Handler(BaseHTTPRequestHandler):
         warnings = (read_results(out) or {}).get("warnings", [])
         page = webui_report.render_page(report, self.store.meta(job_id), warnings)
         self._send(200, page.encode("utf-8", "replace"), "text/html; charset=utf-8")
+
+    def _html(self, page, code=200):
+        self._send(code, page.encode("utf-8", "replace"), "text/html; charset=utf-8")
+
+    def _file(self, job_id, rel, download):
+        try:
+            code_dir = self.store.code_dir(job_id)
+        except ValueError:
+            return self._err(404, "no such job")
+        # a deleted job takes its code with it, so a saved link lands here
+        if not self.store.exists(job_id) or not code_dir.is_dir() or not any(code_dir.iterdir()):
+            return self._html(webui_viewer.message_page("File not available", webui_viewer.DELETED), 404)
+        done = self.store.meta(job_id).get("state") == "done"
+        back = f"/jobs/{job_id}/report" if done else f"/#job/{job_id}"
+        try:
+            path = webui_viewer.resolve_file(code_dir, rel)
+        except webui_viewer.ViewError as e:
+            return self._html(webui_viewer.message_page("File not available", str(e), back), 404)
+        if download:
+            return self._send_file(path)
+        report = webui_report.build_report(self.store.out_dir(job_id), code_dir) if done else None
+        entries = [e for e in (report or {}).get("entries", []) if e["file"] == rel]
+        try:
+            lines, message = webui_viewer.read_lines(path), ""
+        except webui_viewer.ViewError as e:
+            lines, message = None, str(e)
+        self._html(webui_viewer.render_file(job_id, rel, lines, entries, back, message))
+
+    def _send_file(self, path):
+        """The file as a download: plain text type, never something a browser would run."""
+        name = path.name
+        plain = re.sub(r"[^A-Za-z0-9._-]", "_", name) or "file"
+        with open(path, "rb") as f:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+            # the name comes from the zip: only safe characters or percent codes reach the header
+            self.send_header("Content-Disposition",
+                             f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='', errors='replace')}")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            shutil.copyfileobj(f, self.wfile)
 
     def _download(self, job_id, fname):
         allowed = {"report.md": "text/markdown; charset=utf-8",
