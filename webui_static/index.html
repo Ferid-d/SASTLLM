@@ -15,7 +15,12 @@
         <p class="eyebrow">SASTLLM</p>
         <h1 id="title">PHP Code Scan</h1>
       </div>
-      <a class="button primary" href="#"><span aria-hidden="true">+</span> New Scan</a>
+      <div class="header-actions">
+        <a class="button primary" href="#"><span aria-hidden="true">+</span> New Scan</a>
+        <button type="button" id="help-open" class="icon-button" aria-label="What do the results mean?" aria-haspopup="dialog" data-tip="What do the results mean?">
+          <img src="/static/help.png" width="28" height="25" alt="">
+        </button>
+      </div>
     </header>
 
     <div class="panel">
@@ -116,6 +121,15 @@
       </main>
     </div>
   </div>
+  <dialog id="help" aria-labelledby="help-title">
+    <div class="help-head">
+      <h2 id="help-title">What do the results mean?</h2>
+      <button type="button" id="help-close" aria-label="Close">&times;</button>
+    </div>
+    <div id="help-body"></div>
+  </dialog>
+  <div id="tip" role="tooltip" hidden></div>
   <script src="/static/app.js"></script>
+  <script src="/static/help.js"></script>
 </body>
 </html>

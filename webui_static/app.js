@@ -125,6 +125,13 @@ function legendItem(cls, label, count) {
   return li;
 }
 
+// Marks an element that shows a verdict, so help.js can give it a tooltip.
+function withMeaning(el, verdict) {
+  el.dataset.verdictTip = verdict;
+  el.tabIndex = 0;  // reachable with the keyboard
+  return el;
+}
+
 function sourceKind(source) {
   const tools = source.split(" + ");
   if (!tools.includes("LLM")) return "scanner";
@@ -146,7 +153,7 @@ function drawDashboard(jobId, results) {
 
   $("verdict-donut").replaceChildren(
     donut(verdicts.map(([v, n]) => [`v-${v}`, v, n]), "files"));
-  $("verdict-legend").replaceChildren(...verdicts.map(([v, n]) => legendItem(`v-${v}`, v, n)));
+  $("verdict-legend").replaceChildren(...verdicts.map(([v, n]) => withMeaning(legendItem(`v-${v}`, v, n), v)));
 
   const bySource = { both: 0, llm: 0, scanner: 0 };
   for (const r of results.rows) {
@@ -175,7 +182,7 @@ function fillVerdictTable(jobId, rows) {
     cell(row, "", "code").appendChild(viewerLink(jobId, r, r.file));
     const badge = make("span", `badge v-${r.verdict}`);
     badge.append(make("span", "swatch"), make("span", "", r.verdict));
-    row.insertCell().appendChild(badge);
+    row.insertCell().appendChild(withMeaning(badge, r.verdict));
     cell(row, r.source);
     const lineCell = cell(row, "");
     if (r.line) lineCell.appendChild(viewerLink(jobId, r, r.line));

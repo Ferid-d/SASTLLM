@@ -1,0 +1,33 @@
+{
+  "_note": "Text of the information panel. **Words between two stars** are shown in bold. A verdict item written as **NAME**: text also gives that verdict's tooltip.",
+  "title": "What do the results mean?",
+  "sections": [
+    {
+      "heading": "Verdicts (one per file):",
+      "items": [
+        "**HIGH**: The scanner (Semgrep) and the AI model both found a problem in this file, close to each other (within 5 lines). The most reliable result.",
+        "**SCANNER_REAL**: Only the scanner found it, and the AI review says it is a real bug.",
+        "**REVIEW**: Only the AI model found it, and the evidence line exists in the file. Check it by hand.",
+        "**REVIEW_LOW**: Like REVIEW, but an approved protection (for example htmlspecialchars or a prepared statement) is on the flagged line. Lower priority.",
+        "**SCANNER_UNCERTAIN**: Only the scanner found it, and the AI is not sure or could not answer. Check it by hand.",
+        "**SCANNER_DISMISSED**: Only the scanner found it, and the AI says it is a false alarm. Not counted.",
+        "**KNOWN_FALSE**: You marked the same code as a false alarm before. Not counted.",
+        "**CLEAN**: Nothing was found. This does not prove the file is safe."
+      ]
+    },
+    {
+      "heading": "Source:",
+      "items": [
+        "**Scanner + LLM**: both found it. **Scanner only**: Semgrep or Gitleaks found it. **LLM only**: the AI model found it while reading the file."
+      ]
+    },
+    {
+      "heading": "Notes:",
+      "items": [
+        "**Evidence line**: the code line the finding points to. The tool checks that it exists in the file.",
+        "Explanations and fixes are written by the local model and are not verified.",
+        "Nothing is deleted: every finding stays in the report."
+      ]
+    }
+  ]
+}

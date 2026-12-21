@@ -21,6 +21,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+import combine  # noqa: E402
 import webui  # noqa: E402
 import webui_report as wr  # noqa: E402
 import webui_viewer as viewer  # noqa: E402
@@ -643,7 +644,7 @@ class ViewerHttpTests(TempCase):
 TABLE_DOM = r"""
 const fs = require("fs"), vm = require("vm");
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
-const el = () => ({ children: [], textContent: "", addEventListener() {},
+const el = () => ({ children: [], textContent: "", dataset: {}, addEventListener() {},
   appendChild(c) { this.children.push(c); return c; }, append(...c) { this.children.push(...c); },
   replaceChildren(...c) { this.children = c; } });
 const rows = [];
@@ -702,6 +703,99 @@ class VerdictTableLinkTests(TempCase):
         # a row without a line: the file opens at the top and the line cell has no link
         self.assertNotIn("#L", table[2]["file"]["href"])
         self.assertIsNone(table[2]["line"])
+
+
+# Runs help.js with stand-in elements: what it renders and how it reacts.
+HELP_DOM = r"""
+const fs = require("fs"), vm = require("vm");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const events = {}, log = [];
+const el = (tag) => ({ tag, children: [], textContent: "", hidden: false, style: {}, dataset: {}, attrs: {},
+  offsetWidth: 100, offsetHeight: 40, handlers: {},
+  addEventListener(type, f) { this.handlers[type] = f; },
+  appendChild(c) { this.children.push(c); return c; }, replaceChildren(...c) { this.children = c; },
+  setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } });
+const ids = {};
+const dialog = () => Object.assign(el("dialog"), { showModal() { log.push("open"); }, close() { log.push("close"); } });
+const context = {
+  document: { getElementById: (id) => ids[id] || (ids[id] = id === "help" ? dialog() : el(id)),
+              createElement: el, addEventListener: (type, f) => { events[type] = f; } },
+  window: { innerWidth: 1000, innerHeight: 700, addEventListener() {} },
+  fetch: (url) => { log.push("fetch " + url); return Promise.resolve({ json: () => Promise.resolve(input.data) }); },
+};
+context.document.getElementById("tip").hidden = true;
+vm.runInNewContext(fs.readFileSync(input.script, "utf8"), context);
+setImmediate(() => {
+  const bold = [], plain = [];
+  const walk = (n) => { (n.tag === "strong" ? bold : plain).push(n.textContent); n.children.forEach(walk); };
+  ids["help-body"].children.forEach(walk);
+  ids["help-open"].handlers.click();
+  ids["help-close"].handlers.click();
+  const target = el("li");
+  Object.assign(target, { closest: () => target, matches: () => true, getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 20 }) });
+  target.dataset.verdictTip = "REVIEW";
+  events.focusin({ target });
+  const focused = { text: ids.tip.textContent, shown: !ids.tip.hidden, described: target.attrs["aria-describedby"] };
+  events.keydown({ key: "Escape" });
+  process.stdout.write(JSON.stringify({ bold, plain: plain.join(""), log, focused,
+    afterEscape: ids.tip.hidden, title: ids["help-title"].textContent }));
+});
+"""
+
+
+class HelpPanelTests(unittest.TestCase):
+    STATIC = ROOT / "webui_static"
+
+    def setUp(self):
+        self.html = (self.STATIC / "index.html").read_text()
+        self.data = json.loads((self.STATIC / "help.json").read_text())
+
+    def test_every_verdict_and_source_is_explained(self):
+        items = [item for section in self.data["sections"] for item in section["items"]]
+        text = "\n".join(items)
+        for verdict in combine.VERDICTS + ("KNOWN_FALSE",):
+            with self.subTest(verdict=verdict):
+                self.assertTrue(any(item.startswith(f"**{verdict}**: ") for item in items))
+        for name in ("Scanner + LLM", "Scanner only", "LLM only", "Evidence line"):
+            self.assertIn(f"**{name}**: ", text)
+        self.assertIn("are not verified", text)
+        self.assertIn("Nothing is deleted", text)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node to run help.js")
+    def test_names_are_bold_and_panel_and_tooltip_work(self):
+        run = subprocess.run(["node", "-e", HELP_DOM], capture_output=True, text=True, timeout=30,
+                             input=json.dumps({"script": str(self.STATIC / "help.js"), "data": self.data}))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        got = json.loads(run.stdout)
+        for name in (*combine.VERDICTS, "KNOWN_FALSE", "Scanner + LLM", "Scanner only", "LLM only"):
+            with self.subTest(name=name):
+                self.assertIn(name, got["bold"])
+        self.assertNotIn("**", got["plain"])
+        self.assertEqual(got["title"], "What do the results mean?")
+        self.assertEqual(got["log"], ["fetch /static/help.json", "open", "close"])
+        self.assertEqual(got["focused"], {"text": "Only the AI model found it, and the evidence line exists "
+                                          "in the file. Check it by hand.", "shown": True, "described": "tip"})
+        self.assertTrue(got["afterEscape"])
+
+    def test_icon_and_panel_are_keyboard_accessible(self):
+        button = re.search(r'<button [^>]*id="help-open"[^>]*>', self.html).group(0)
+        for part in ('type="button"', 'aria-label="What do the results mean?"', 'aria-haspopup="dialog"',
+                     'data-tip="What do the results mean?"'):
+            self.assertIn(part, button)
+        self.assertNotIn("tabindex", button)  # a real button is already in the tab order
+        self.assertIn('<dialog id="help" aria-labelledby="help-title">', self.html)
+        self.assertIn('<button type="button" id="help-close" aria-label="Close">', self.html)
+        self.assertIn("showModal()", (self.STATIC / "help.js").read_text())  # Esc closes it
+        self.assertIn("el.tabIndex = 0", (self.STATIC / "app.js").read_text())
+
+    def test_nothing_is_loaded_from_another_host(self):
+        # anything a page could load: src, href, url(), @import, fetch() with a host in it
+        remote = re.compile(r"""(?:src|href)\s*=\s*["'`]?\s*(?:https?:)?//|url\(\s*["']?\s*(?:https?:)?//|"""
+                            r"""@import|fetch\(\s*["'`](?:https?:)?//|https?://(?!www\.w3\.org/2000/svg)""")
+        for path in self.STATIC.iterdir():
+            if path.suffix in (".html", ".js", ".css", ".json"):
+                with self.subTest(file=path.name):
+                    self.assertIsNone(remote.search(path.read_text()))
 
 
 if __name__ == "__main__":

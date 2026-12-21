@@ -1,0 +1,82 @@
+"use strict";
+// The information panel and the small tooltips. The text comes from help.json and
+// is only ever set with textContent. Wrapped so it shares no names with app.js.
+(() => {
+  const byId = (id) => document.getElementById(id);
+  const dialog = byId("help");
+  const tip = byId("tip");
+  const meanings = {};  // verdict name -> its sentence, for the tooltips
+  let tipOwner = null;
+
+  // "**NAME**: text" -> text nodes, with the starred parts in <strong>
+  function rich(tag, text) {
+    const el = document.createElement(tag);
+    text.split(/\*\*(.+?)\*\*/).forEach((part, i) => {
+      if (!part) return;
+      const node = document.createElement(i % 2 ? "strong" : "span");
+      node.textContent = part;
+      el.appendChild(node);
+    });
+    return el;
+  }
+
+  function render(data) {
+    byId("help-title").textContent = data.title;
+    const body = byId("help-body");
+    body.replaceChildren();
+    for (const section of data.sections) {
+      body.appendChild(rich("h3", section.heading));
+      const list = document.createElement("ul");
+      for (const item of section.items) {
+        list.appendChild(rich("li", item));
+        const verdict = item.match(/^\*\*([A-Z_]+)\*\*:\s*(.+)$/);
+        if (verdict) meanings[verdict[1]] = verdict[2];
+      }
+      body.appendChild(list);
+    }
+  }
+
+  function hideTip() {
+    if (tipOwner) tipOwner.removeAttribute("aria-describedby");
+    tipOwner = null;
+    tip.hidden = true;
+  }
+
+  function showTip(target) {
+    const owner = target && target.closest && target.closest("[data-tip], [data-verdict-tip]");
+    if (!owner) return;
+    const text = owner.dataset.tip || meanings[owner.dataset.verdictTip];
+    if (!text) return;
+    hideTip();
+    tipOwner = owner;
+    owner.setAttribute("aria-describedby", "tip");
+    tip.textContent = text;
+    tip.hidden = false;
+    // under the element, kept inside the window; above it when there is no room below
+    const box = owner.getBoundingClientRect();
+    const left = Math.min(box.left, window.innerWidth - tip.offsetWidth - 10);
+    const below = box.bottom + 8;
+    tip.style.left = `${Math.max(10, left)}px`;
+    tip.style.top = `${below + tip.offsetHeight > window.innerHeight ? box.top - tip.offsetHeight - 8 : below}px`;
+  }
+
+  document.addEventListener("mouseover", (e) => showTip(e.target));
+  document.addEventListener("mouseout", hideTip);
+  // on focus only for keyboard users: a mouse click must not leave a tooltip behind
+  document.addEventListener("focusin", (e) => {
+    if (e.target.matches && e.target.matches(":focus-visible")) showTip(e.target);
+  });
+  document.addEventListener("focusout", hideTip);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip(); });
+  window.addEventListener("scroll", hideTip, true);
+
+  // showModal keeps keyboard focus inside the panel, closes it on Esc and gives
+  // focus back to the button afterwards
+  byId("help-open").addEventListener("click", () => { hideTip(); dialog.showModal(); });
+  byId("help-close").addEventListener("click", () => dialog.close());
+
+  fetch("/static/help.json")
+    .then((res) => res.json())
+    .then(render)
+    .catch(() => { byId("help-body").textContent = "The help text could not be loaded (webui_static/help.json)."; });
+})();

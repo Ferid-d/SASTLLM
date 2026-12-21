@@ -439,7 +439,8 @@ STATIC_DIR = ROOT / "webui_static"
 STATIC_TYPES = {".html": "text/html; charset=utf-8",
                 ".js": "text/javascript; charset=utf-8",
                 ".css": "text/css; charset=utf-8",
-                ".png": "image/png"}
+                ".png": "image/png",
+                ".json": "application/json"}
 
 
 class Handler(BaseHTTPRequestHandler):
