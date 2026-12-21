@@ -189,11 +189,31 @@ class ParseTests(TempCase):
         p = webui.parse_progress(log)
         self.assertEqual((p["done"], p["total"], p["percent"], p["eta"]), (2, 2, 100, "0m00s"))
         p = webui.parse_progress(log + "\nDiscovery: reading 67 file(s) with m ...\n")
-        self.assertEqual((p["done"], p["total"], p["eta"]), (0, 0, ""))
+        self.assertEqual((p["done"], p["total"], p["eta"]), (0, 67, ""))
         p = webui.parse_progress(log + "Discovery: reading 67 file(s) with m ...\n"
                                  "  [12/67] x/[1/2] y.php  0 vulnerable, 0 uncertain 9s  (ETA 41m07s)\n")
         self.assertEqual((p["done"], p["total"], p["eta"]), (12, 67, "41m07s"))
         self.assertIn("reading files", p["phase"])
+
+    def test_finish_time(self):
+        rates = webui.past_rates([])
+        self.assertEqual(rates, webui.DEFAULT_SECONDS)
+        # scanners still running: one finding per file is assumed, plus reading
+        self.assertEqual(webui.estimate_remaining("Scanning ...\n", 10, rates), 700)
+        log = "Scanning ...\nReviewing 20 finding(s) with m ...\n"
+        self.assertEqual(webui.estimate_remaining(log, 10, rates), 20 * 25 + 10 * 45)
+        self.assertEqual(webui.estimate_remaining(log, 10, rates, idle=9999), 950 - 25)
+        # a slower machine raises the estimate as items finish
+        slow = log + "".join(f"  [{i}/20] a.php:{i}  REAL 85s  (ETA 1m00s)\n" for i in range(1, 6))
+        self.assertEqual(webui.estimate_remaining(slow, 10, rates), 15 * 55 + 10 * 45)
+        read = log + "Discovery: reading 10 file(s) with m ...\n  [4/10] a.php  x 45s  (ETA 4m30s)\n"
+        self.assertEqual(webui.estimate_remaining(read, 10, rates), 6 * 45)
+
+    def test_cached_items_and_past_scans(self):
+        log = ("Reviewing 9 finding(s) with m ...\n  [1/9] a.php:1  REAL (cached)  (ETA 0m00s)\n"
+               "  [2/9] a.php:2  REAL 30s  (ETA 0m09s)\n")
+        self.assertEqual(webui.step_times(log)["review"], [0, 30])
+        self.assertEqual(webui.past_rates([log] * 5)["review"], 30.0)
 
     def test_results_table(self):
         files = {"b.php": "REVIEW", "a.php": "CLEAN", "c.php": "HIGH"}
@@ -201,12 +221,13 @@ class ParseTests(TempCase):
         (self.tmp / "final_result.json").write_text(json.dumps(
             {"final_verdict": {"counts": {"HIGH": 1}, "files": files}}))
         (self.tmp / "findings.json").write_text(json.dumps(
-            {"meta": {"warnings": [], "combine": {"files": {"c.php": detail, "b.php": detail}}},
+            {"meta": {"warnings": [], "date": "2026-01-02 03:04", "model": "m", "combine": {"files": {"c.php": detail, "b.php": detail}}},
              "tools": [{"tool": "semgrep", "status": "skipped", "notes": ["not found"]}]}))
         res = webui.read_results(self.tmp)
         self.assertEqual([r["file"] for r in res["rows"]], ["c.php", "b.php"])
         self.assertEqual(res["rows"][0], {"file": "c.php", "verdict": "HIGH", **detail})
         self.assertIn("semgrep was skipped", res["warnings"][0])
+        self.assertEqual((res["date"], res["model"]), ("2026-01-02 03:04", "m"))
 
     def test_no_results_yet(self):
         self.assertIsNone(webui.read_results(self.tmp))

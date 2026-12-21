@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
+import discovery
 from combine import VERDICTS
 
 ROOT = Path(__file__).resolve().parent
@@ -130,6 +131,8 @@ def safe_extract(zip_path, dest, *, max_zip_bytes=MAX_ZIP_BYTES,
 # ---- progress parsing ------------------------------------------------------
 _STEP = re.compile(r"^\[(\d+)/(\d+)\] ")
 _ETA = re.compile(r"\(ETA (\d+m\d\ds)\)$")
+_HEADER = re.compile(r"^(?:Reviewing (\d+) finding|Discovery: reading (\d+) file)")
+_TOOK = re.compile(r" (?:(\d+)s|\((cached)\))  \(ETA \d+m\d\ds\)$")
 
 
 def parse_progress(log_text):
@@ -153,7 +156,9 @@ def parse_progress(log_text):
         elif line.startswith("Discovery: reading"):
             new_phase = "Step 3 of 3: reading files"
         if new_phase:
-            phase, done, total, eta = new_phase, 0, 0, ""
+            h = _HEADER.match(line)
+            phase, done, eta = new_phase, 0, ""
+            total = int(h.group(1) or h.group(2)) if h else 0
             continue
         m = _STEP.match(line)
         if m:
@@ -164,6 +169,58 @@ def parse_progress(log_text):
     percent = int(done * 100 / total) if total else 0
     return {"phase": phase, "done": done, "total": total,
             "percent": percent, "eta": eta, "last": last}
+
+
+# ---- finish time -----------------------------------------------------------
+# Seconds per item before anything was measured here. From one full run of 73
+# minutes (67 scanner findings, 62 file parts, qwen2.5-coder:7b, CPU only).
+DEFAULT_SECONDS = {"review": 25.0, "read": 45.0}
+PRIOR_WEIGHT = 5  # the starting value counts like this many measured items
+
+
+def step_times(log_text):
+    """Seconds each finished item took, per step. A cached answer counts as 0."""
+    times, step = {"review": [], "read": []}, None
+    for raw in log_text.splitlines():
+        line = raw.strip()
+        if line.startswith("Reviewing "):
+            step = "review"
+        elif line.startswith("Discovery: reading"):
+            step = "read"
+        elif step and _STEP.match(line):
+            m = _TOOK.search(line)
+            if m:
+                times[step].append(int(m.group(1) or 0))
+    return times
+
+
+def past_rates(logs):
+    """Starting seconds per item: what earlier scans on this machine measured
+    (cached answers left out), else the defaults."""
+    seen = {"review": [], "read": []}
+    for text in logs:
+        for step, values in step_times(text).items():
+            seen[step] += [v for v in values if v]
+    return {step: sum(v) / len(v) if len(v) >= PRIOR_WEIGHT else DEFAULT_SECONDS[step]
+            for step, v in seen.items()}
+
+
+def estimate_remaining(log_text, code_files, priors, idle=0.0):
+    """Rough seconds until the whole scan ends (all steps, not only this one).
+
+    code_files is how many files the last step will read; idle is the time since
+    the log last changed, which is already spent on the current item."""
+    times = step_times(log_text)
+    rate = {s: (sum(times[s]) + priors[s] * PRIOR_WEIGHT) / (len(times[s]) + PRIOR_WEIGHT)
+            for s in priors}
+    p = parse_progress(log_text)
+    if p["phase"].startswith("Step 3"):
+        step, seconds = "read", (p["total"] - p["done"]) * rate["read"]
+    else:
+        # during the scanners the number of findings is unknown: assume one per file
+        findings = p["total"] - p["done"] if p["phase"].startswith("Step 2") else code_files
+        step, seconds = "review", findings * rate["review"] + code_files * rate["read"]
+    return int(max(seconds - min(idle, rate[step]), 30))
 
 
 # ---- job store -------------------------------------------------------------
@@ -282,7 +339,8 @@ class Runner:
             self.current = job_id
             self._stop_requested = False
             self.store.set_state(job_id, "running", started=time.time(), ended=None,
-                                 returncode=None)
+                                 returncode=None, code_files=len(discovery.list_files(
+                                     code, self.store.out_dir(job_id))))
             self.thread = threading.Thread(target=self._wait, args=(job_id, self.proc), daemon=True)
             self.thread.start()
 
@@ -370,14 +428,16 @@ def read_results(out_dir):
     if failed:
         warnings.append(f"The model failed on {len(failed)} file(s): " + ", ".join(failed[:10]))
     return {"counts": verdict_block.get("counts", {}), "rows": rows,
-            "warnings": list(dict.fromkeys(warnings))}
+            "warnings": list(dict.fromkeys(warnings)),
+            "date": meta.get("date", ""), "model": meta.get("model", "")}
 
 
 # ---- HTTP server -----------------------------------------------------------
 STATIC_DIR = ROOT / "webui_static"
 STATIC_TYPES = {".html": "text/html; charset=utf-8",
                 ".js": "text/javascript; charset=utf-8",
-                ".css": "text/css; charset=utf-8"}
+                ".css": "text/css; charset=utf-8",
+                ".svg": "image/svg+xml"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -545,10 +605,18 @@ class Handler(BaseHTTPRequestHandler):
         log = self.store.log_path(job_id)
         text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
         progress = parse_progress(text) if text else None
+        remaining = None
+        if meta.get("state") == "running" and text:
+            others = (self.store.log_path(j["id"]) for j in self.store.list() if j["id"] != job_id)
+            priors = past_rates(f.read_text(encoding="utf-8", errors="replace")
+                                for f in others if f.exists())
+            remaining = estimate_remaining(text, meta.get("code_files", 0), priors,
+                                           idle=time.time() - log.stat().st_mtime)
         out = self.store.out_dir(job_id)
         return self._json({
             "job": meta,
             "progress": progress,
+            "remaining_seconds": remaining,
             "log_tail": "\n".join(text.splitlines()[-12:]),
             "has_report": (out / "report.md").exists(),
             "has_findings": (out / "findings.json").exists(),

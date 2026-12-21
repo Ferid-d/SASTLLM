@@ -6,6 +6,11 @@ let timer = null;
 let maxZip = 0;
 let resultsFor = "";  // job id whose results table is already drawn
 let generation = 0;   // drops answers that arrive after the page moved on
+let sidebarShown = "";
+
+// The verdicts the report counts as vulnerable; the other ones are listed but not counted.
+const VULNERABLE = ["HIGH", "SCANNER_REAL", "REVIEW"];
+const SOURCES = { both: "Scanner + LLM", llm: "LLM only", scanner: "Scanner only" };
 
 async function api(path, options) {
   const res = await fetch(path, options);
@@ -31,23 +36,45 @@ function jobId() {
   return m ? m[1] : null;
 }
 
+function make(tag, cls, text) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text !== undefined) el.textContent = String(text);
+  return el;
+}
+
+function finishText(seconds) {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  const end = new Date(Date.now() + seconds * 1000)
+    .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return `It will finish in approximately ${minutes} ${minutes === 1 ? "minute" : "minutes"} (around ${end}).`;
+}
+
+function showSidebar(data) {
+  maxZip = data.max_zip_bytes;
+  $("no-jobs").hidden = data.jobs.length > 0;
+  const current = jobId();
+  // rebuild only on a change, so keyboard focus survives the 2 second poll
+  const signature = JSON.stringify([current, data.jobs.map((j) => [j.id, j.state])]);
+  if (signature === sidebarShown) return;
+  sidebarShown = signature;
+  $("jobs").replaceChildren(...data.jobs.map((job) => {
+    const link = make("a", "", job.name);
+    link.href = `#job/${job.id}`;
+    if (job.id === current) link.setAttribute("aria-current", "page");
+    link.appendChild(make("small", "", `${new Date(job.created * 1000).toLocaleDateString()} · ${job.state}`));
+    const li = make("li");
+    li.appendChild(link);
+    return li;
+  }));
+}
+
 async function showHome() {
   const gen = generation;
   const data = await api("/api/jobs");
   if (gen !== generation) return;
-  maxZip = data.max_zip_bytes;
-  const body = $("jobs").tBodies[0];
-  body.replaceChildren();
-  for (const job of data.jobs) {
-    const row = body.insertRow();
-    const link = document.createElement("a");
-    link.href = `#job/${job.id}`;
-    link.textContent = job.name;
-    row.insertCell().appendChild(link);
-    cell(row, new Date(job.created * 1000).toLocaleString());
-    cell(row, job.state);
-  }
-  $("no-jobs").hidden = data.jobs.length > 0;
+  $("title").textContent = "PHP Code Scan";
+  showSidebar(data);
 }
 
 function duration(seconds) {
@@ -55,35 +82,108 @@ function duration(seconds) {
   return `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s`;
 }
 
-async function showResults(id) {
-  if (resultsFor === id) return;
-  const { results } = await api(`/api/jobs/${id}/results`);
-  if (jobId() !== id) return;
+// items: [css class, label, count]. A ring with one slice per non-zero count.
+function donut(items, unit) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svgEl = (tag, attrs) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  };
+  const total = items.reduce((sum, item) => sum + item[2], 0);
+  const svg = svgEl("svg", { viewBox: "0 0 200 200", class: "donut", role: "img",
+                             "aria-label": `${total} ${unit}` });
+  const radius = 84;
+  const length = 2 * Math.PI * radius;
+  const slices = items.filter((item) => item[2] > 0);
+  const gap = slices.length > 1 ? 2 : 0;
+  let start = 0;
+  for (const [cls, label, count] of total ? slices : [["v-none", "none", 1]]) {
+    const part = (count / (total || 1)) * length;
+    const slice = svgEl("circle", {
+      class: cls, cx: 100, cy: 100, r: radius, transform: "rotate(-90 100 100)",
+      "stroke-dasharray": `${Math.max(part - gap, 1)} ${length}`, "stroke-dashoffset": -start,
+    });
+    const tip = svgEl("title", {});
+    tip.textContent = `${label}: ${total ? count : 0}`;
+    slice.appendChild(tip);
+    svg.appendChild(slice);
+    start += part;
+  }
+  const number = svgEl("text", { x: 100, y: 103, class: "number" });
+  number.textContent = total;
+  const word = svgEl("text", { x: 100, y: 124, class: "unit" });
+  word.textContent = unit;
+  svg.append(number, word);
+  return svg;
+}
+
+function legendItem(cls, label, count) {
+  const li = make("li", cls);
+  li.append(make("span", "swatch"), make("span", "", label));
+  if (count !== undefined) li.appendChild(make("b", "", count));
+  return li;
+}
+
+function sourceKind(source) {
+  const tools = source.split(" + ");
+  if (!tools.includes("LLM")) return "scanner";
+  return tools.length > 1 ? "both" : "llm";
+}
+
+function drawDashboard(results) {
+  const verdicts = Object.entries(results.counts);
+  const count = (v) => results.counts[v] || 0;
+  $("n-files").textContent = verdicts.reduce((sum, [, n]) => sum + n, 0);
+  $("n-clean").textContent = count("CLEAN");
+  $("n-vulnerable").textContent = VULNERABLE.reduce((sum, v) => sum + count(v), 0);
+  $("chips").replaceChildren(...VULNERABLE.map((v) => {
+    const chip = make("span", `v-${v}`, count(v));
+    chip.title = v;
+    return chip;
+  }));
+  $("chip-keys").replaceChildren(...VULNERABLE.map((v) => legendItem(`v-${v}`, v)));
+
+  $("verdict-donut").replaceChildren(
+    donut(verdicts.map(([v, n]) => [`v-${v}`, v, n]), "files"));
+  $("verdict-legend").replaceChildren(...verdicts.map(([v, n]) => legendItem(`v-${v}`, v, n)));
+
+  const bySource = { both: 0, llm: 0, scanner: 0 };
+  for (const r of results.rows) {
+    if (VULNERABLE.includes(r.verdict)) bySource[sourceKind(r.source)] += 1;
+  }
+  const sources = Object.entries(SOURCES).map(([key, label]) => [`s-${key}`, label, bySource[key]]);
+  $("source-donut").replaceChildren(donut(sources, "files"));
+  $("source-legend").replaceChildren(...sources.map((item) => legendItem(...item)));
+
   const body = $("verdicts").tBodies[0];
   body.replaceChildren();
-  $("warnings").replaceChildren();
-  $("warnings").hidden = true;
-  if (!results) {
-    $("summary").textContent = "No result files found for this job.";
-    return;
-  }
-  for (const text of results.warnings) {
-    const li = document.createElement("li");
-    li.textContent = text;
-    $("warnings").appendChild(li);
-  }
-  $("warnings").hidden = results.warnings.length === 0;
-  const counts = Object.entries(results.counts).map(([k, v]) => `${k} ${v}`);
-  $("summary").textContent = counts.join(" | ");
   for (const r of results.rows) {
     const row = body.insertRow();
     cell(row, r.file, "code");
-    cell(row, r.verdict, `v-${r.verdict}`);
+    const badge = make("span", `badge v-${r.verdict}`);
+    badge.append(make("span", "swatch"), make("span", "", r.verdict));
+    row.insertCell().appendChild(badge);
     cell(row, r.source);
     cell(row, r.line);
     cell(row, r.evidence, "code");
   }
-  $("verdicts").hidden = results.rows.length === 0;
+}
+
+async function showResults(id) {
+  if (resultsFor === id) return;
+  const { results } = await api(`/api/jobs/${id}/results`);
+  if (jobId() !== id) return;
+  $("no-results").hidden = Boolean(results);
+  $("dashboard").hidden = !results;
+  const warnings = results ? results.warnings : [];
+  $("warnings").replaceChildren(...warnings.map((text) => make("li", "", text)));
+  $("warnings").hidden = warnings.length === 0;
+  if (!results) return;
+  drawDashboard(results);
+  const date = results.date ? `Scan date: ${results.date}` : "";
+  $("job-state").dataset.scan = [date, results.model ? `Model: ${results.model}` : ""]
+    .filter(Boolean).join(" · ");
   resultsFor = id;
 }
 
@@ -93,7 +193,8 @@ async function showJob(id) {
   if (gen !== generation) return;
   const job = d.job;
   const running = job.state === "running";
-  $("job-name").textContent = job.name;
+  $("title").textContent = job.name;
+  showSidebar(list);
 
   const notes = {
     stopped: "Stopped. The downloads are partial and not final.",
@@ -104,7 +205,6 @@ async function showJob(id) {
   if (job.started) state += ` · time ${duration((job.ended || Date.now() / 1000) - job.started)}`;
   if (notes[job.state]) state += ` · ${notes[job.state]}`;
   if (!running && list.running) state += " · another scan is running";
-  $("job-state").textContent = state;
 
   $("start").hidden = running;
   $("start").disabled = Boolean(list.running);
@@ -116,20 +216,29 @@ async function showJob(id) {
   $("progress").hidden = !running || !p;
   if (running && p) {
     $("phase").textContent = p.phase;
-    if (p.total) $("bar").value = p.percent; else $("bar").removeAttribute("value");
-    $("counts").textContent = p.total
-      ? `${p.done} of ${p.total} · ETA for this step ${p.eta || "unknown"}` : "";
+    $("bar").value = p.percent;
+    $("counts").textContent = p.total ? `${p.done} of ${p.total} done in this step` : "";
+    $("estimate").hidden = !d.remaining_seconds;
+    if (d.remaining_seconds) $("finish").textContent = finishText(d.remaining_seconds);
   }
 
-  $("downloads").hidden = running || !(d.has_report || d.has_findings);
   for (const [el, name, there] of [["dl-report", "report.md", d.has_report],
                                    ["dl-findings", "findings.json", d.has_findings]]) {
     $(el).href = `/api/jobs/${id}/download/${name}`;
-    $(el).hidden = !there;
+    $(el).hidden = running || !there;
   }
 
   $("results").hidden = job.state !== "done";
-  if (job.state === "done") await showResults(id); else resultsFor = "";
+  if (job.state === "done") {
+    await showResults(id);
+    if (gen !== generation) return;
+    const scan = $("job-state").dataset.scan;
+    if (scan) state = `${scan} · took ${duration(job.ended - job.started)}`;
+    if (list.running) state += " · another scan is running";
+  } else {
+    resultsFor = "";
+  }
+  $("job-state").textContent = state;
   $("log").textContent = d.log_tail;
   $("log-box").hidden = !d.log_tail;
   if (job.state === "failed") $("log-box").open = true;
@@ -186,5 +295,12 @@ $("upload").addEventListener("submit", async (event) => {
 });
 
 for (const name of ["start", "stop", "delete"]) $(name).addEventListener("click", () => action(name));
-window.addEventListener("hashchange", () => { showError(""); resultsFor = ""; refresh(); });
+window.addEventListener("hashchange", () => {
+  showError("");
+  resultsFor = "";
+  delete $("job-state").dataset.scan;
+  $("job-state").textContent = "";
+  $("results").hidden = true;
+  refresh();
+});
 refresh();

@@ -3,71 +3,124 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>sastllm</title>
+  <title>SASTLLM</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header>
-    <a href="#">sastllm</a>
-    <span>local PHP security scan &middot; nothing leaves this machine</span>
-  </header>
-  <main>
-    <p id="error" class="box bad" hidden></p>
-
-    <section id="home">
-      <h2>Upload a PHP project</h2>
-      <form id="upload">
-        <input type="file" id="zip" accept=".zip" required>
-        <button type="submit">Upload zip</button>
-      </form>
-      <p class="hint" id="upload-status"></p>
-
-      <h2>Jobs</h2>
-      <table id="jobs">
-        <thead><tr><th>Project</th><th>Uploaded</th><th>State</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <p class="hint" id="no-jobs" hidden>No jobs yet.</p>
-    </section>
-
-    <section id="job" hidden>
-      <p><a href="#">&larr; All jobs</a></p>
-      <h2 id="job-name"></h2>
-      <p id="job-state"></p>
-      <p>
-        <button id="start">Start scan</button>
-        <button id="stop">Stop</button>
-        <button id="delete" class="danger">Delete job and code</button>
-      </p>
-
-      <div id="progress" hidden>
-        <p id="phase"></p>
-        <progress id="bar" max="100" value="0"></progress>
-        <p id="counts"></p>
+  <div class="window">
+    <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+    <header>
+      <div>
+        <p class="eyebrow">SASTLLM</p>
+        <h1 id="title">PHP Code Scan</h1>
       </div>
+      <a class="button primary" href="#"><span aria-hidden="true">+</span> New Scan</a>
+    </header>
 
-      <p id="downloads" hidden>
-        <a id="dl-report" download>Download report.md</a>
-        <a id="dl-findings" download>Download findings.json</a>
-      </p>
+    <div class="panel">
+      <nav class="card sidebar">
+        <h2>
+          <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+            <path d="M16 1.5 28.5 6v9.6c0 7.4-5.1 12.8-12.5 14.9C8.6 28.4 3.5 23 3.5 15.6V6z" fill="#6b34fd"/>
+            <g fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M11.5 11.5 7.5 15.7l4 4.2M20.500 11.500l4 4.2-4 4.200" stroke="#fff"/>
+              <path d="M17.800 10.400 14.200 21" stroke="#95c6f6"/>
+            </g>
+          </svg>
+          Scans
+        </h2>
+        <ul id="jobs"></ul>
+        <p class="hint" id="no-jobs" hidden>No scans yet.</p>
+      </nav>
 
-      <div id="results" hidden>
-        <h3>Final verdict</h3>
-        <p class="hint">LLM-assisted. Review each finding before you act on it. CLEAN files are not listed; CLEAN does not prove a file is safe.</p>
-        <ul id="warnings" class="box bad" hidden></ul>
-        <p id="summary"></p>
-        <table id="verdicts">
-          <thead><tr><th>File</th><th>Verdict</th><th>Source</th><th>Line</th><th>Evidence</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
+      <main>
+        <p id="error" class="notice bad" hidden></p>
 
-      <details id="log-box">
-        <summary>Last log lines</summary>
-        <pre id="log"></pre>
-      </details>
-    </section>
-  </main>
+        <section id="home" hidden>
+          <div class="heading"><h2>New Scan</h2><p>Upload a zip of a PHP project</p></div>
+          <div class="card">
+            <form id="upload">
+              <input type="file" id="zip" accept=".zip" required>
+              <button type="submit" class="primary">Upload zip</button>
+            </form>
+            <p class="hint" id="upload-status"></p>
+            <p class="hint">The scan runs on this machine. Your code is not sent anywhere.</p>
+          </div>
+        </section>
+
+        <section id="job" hidden>
+          <div class="heading"><h2>SASTLLM</h2><p id="job-state"></p></div>
+
+          <div class="actions">
+            <button id="start" class="primary">Start scan</button>
+            <button id="stop">Stop</button>
+            <a class="button" id="dl-report" download hidden>Download report.md</a>
+            <a class="button" id="dl-findings" download hidden>Download findings.json</a>
+            <button id="delete" class="danger">Delete job and code</button>
+          </div>
+
+          <div id="progress" class="card" hidden>
+            <h3 id="phase"></h3>
+            <progress id="bar" max="100" value="0"></progress>
+            <p class="hint" id="counts"></p>
+            <div id="estimate" hidden>
+              <p class="finish" id="finish"></p>
+              <p class="hint">An estimate. It gets more accurate as the scan runs.</p>
+            </div>
+          </div>
+
+          <div id="results" hidden>
+            <ul id="warnings" class="notice bad" hidden></ul>
+            <p id="no-results" class="notice bad" hidden>No result files found for this job.</p>
+
+            <div id="dashboard">
+              <div class="stats">
+                <div class="card"><h3>Files Checked</h3><p class="big" id="n-files"></p></div>
+                <div class="card"><h3>Clean Files</h3><p class="big" id="n-clean"></p></div>
+                <div class="card wide">
+                  <h3>Vulnerable Files</h3>
+                  <div class="total"><p class="big" id="n-vulnerable"></p><div class="chips" id="chips"></div></div>
+                  <ul class="keys" id="chip-keys"></ul>
+                </div>
+              </div>
+
+              <div class="charts">
+                <div class="card">
+                  <h3 class="strong">Files by Verdict</h3>
+                  <div class="donut-row">
+                    <div id="verdict-donut"></div>
+                    <ul class="legend" id="verdict-legend"></ul>
+                  </div>
+                </div>
+                <div class="card accent">
+                  <h3>Vulnerable Files by Source</h3>
+                  <div id="source-donut"></div>
+                  <ul class="legend boxed" id="source-legend"></ul>
+                </div>
+              </div>
+
+              <div class="card">
+                <h3 class="strong">Final Verdict</h3>
+                <p class="hint">LLM-assisted. Review each finding before you act on it. CLEAN files are not listed; CLEAN does not prove a file is safe.</p>
+                <div class="scroll">
+                  <table id="verdicts">
+                    <thead><tr><th>File</th><th>Verdict</th><th>Source</th><th>Line</th><th>Evidence</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <details id="log-box" class="card">
+            <summary>Last log lines</summary>
+            <pre id="log"></pre>
+          </details>
+        </section>
+      </main>
+    </div>
+  </div>
   <script src="/static/app.js"></script>
 </body>
 </html>
