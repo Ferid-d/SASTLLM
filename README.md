@@ -82,6 +82,17 @@ export SASTLLM_API_KEY=...     # read from this variable only; never written to 
 python3 sastllm.py ./project --combine --llm-provider anthropic --allow-remote
 ```
 
+An OpenAI-compatible server (OpenAI, vLLM, llama.cpp and others) is used the same way; `--llm-url` and
+`--model` are both required, and the key variable may be left unset for a server without keys:
+
+```sh
+python3 sastllm.py ./project --combine --llm-provider openai-compatible \
+    --llm-url https://llm.example.internal/v1 --model my-model --allow-remote
+```
+
+The URL must use `https` (plain `http` only for localhost) and redirects are not followed. The server must
+accept `temperature: 0` and a JSON schema as `response_format`, with a context window of 12k tokens or more.
+
 - Without `--allow-remote` nothing is sent. The default model is `claude-sonnet-5-5`; change it with `--model`.
 - `report.md` starts with a **REMOTE MODE** notice, and `findings.json` records provider, model and token counts.
   Files or findings that were not checked are listed under **INCOMPLETE**; CLEAN means nothing for those.

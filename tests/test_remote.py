@@ -311,9 +311,8 @@ class LimitTests(unittest.TestCase):
         self.assertEqual(json.loads(answer)["evidence"], 'a pa"ss\\word b secret-value c')
 
 
-@unittest.skipUnless(importlib.util.find_spec("anthropic"), "needs: pip install -r requirements-remote.txt")
-class ClaudeAdapterTests(unittest.TestCase):
-    """The real SDK against a fake server: what goes out, and what errors become."""
+class FakeServerCase(unittest.TestCase):
+    """A fake server on 127.0.0.1 that records requests and sends the queued answers."""
     SCHEMA = {"type": "object", "properties": {"list": {"type": "array", "items": {
         "type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}}}, "required": ["list"]}
     MESSAGES = [{"role": "system", "content": "rules"}, {"role": "user", "content": "code"}]
@@ -351,6 +350,11 @@ class ClaudeAdapterTests(unittest.TestCase):
                                            "ANTHROPIC_BASE_URL": "http://elsewhere.invalid"})
         env.start()
         self.addCleanup(env.stop)
+
+
+@unittest.skipUnless(importlib.util.find_spec("anthropic"), "needs: pip install -r requirements-remote.txt")
+class ClaudeAdapterTests(FakeServerCase):
+    """The real SDK against a fake server: what goes out, and what errors become."""
 
     def provider(self, model="claude-sonnet-5-5"):
         p = providers.AnthropicProvider(KEY, model, base_url=self.url, timeout=10)
@@ -428,6 +432,122 @@ class ClaudeAdapterTests(unittest.TestCase):
             self.provider("claude-nope").check("claude-nope")
         method, path, _, body = self.seen[0]
         self.assertEqual((method, path, body), ("GET", "/v1/models/claude-nope", None))
+
+
+class OpenAIAdapterTests(FakeServerCase):
+    def provider(self, key=KEY):
+        p = providers.OpenAIProvider(key, "my-model", self.url + "/v1/", timeout=10)
+        p.sleep = lambda s: None
+        return p
+
+    def completion(self, content, finish="stop", **message):
+        return 200, {"choices": [{"message": {"content": content, **message}, "finish_reason": finish}],
+                     "usage": {"prompt_tokens": 7, "completion_tokens": 3}}, {}
+
+    def test_request(self):
+        self.answers = [self.completion('{"list": []}')]
+        p = self.provider()
+        self.assertEqual(p.ask("my-model", self.MESSAGES, self.SCHEMA), '{"list": []}')
+        _, path, headers, body = self.seen[0]
+        self.assertEqual((path, headers["Authorization"]), ("/v1/chat/completions", f"Bearer {KEY}"))
+        self.assertEqual((body["model"], body["temperature"], body["messages"]), ("my-model", 0, self.MESSAGES))
+        self.assertFalse(body["response_format"]["json_schema"]["schema"]["additionalProperties"])
+        self.assertEqual((p.input_tokens, p.output_tokens), (7, 3))
+
+    def test_no_key_no_header(self):
+        self.answers = [self.completion("{}")]
+        self.provider(key="").ask("my-model", self.MESSAGES, self.SCHEMA)
+        self.assertNotIn("Authorization", self.seen[0][2])
+
+    def test_addresses(self):
+        for good in ("https://llm.example.internal/v1", "http://localhost:8000/v1", "http://127.0.0.1/v1",
+                     "http://[::1]:8000/v1"):
+            self.assertEqual(providers.check_url(good), good)
+        for bad in ("http://10.0.0.5:8000/v1", "http://llm.example.internal/v1", "ftp://x/v1", "llm:8000",
+                    "https://user:pw@host/v1", "https://host/v1?key=abc"):
+            with self.subTest(url=bad), self.assertRaises(ValueError):
+                providers.check_url(bad)
+
+    def test_errors_and_redirects(self):
+        for status in (401, 402, 403, 404):
+            self.answers = [(status, {"error": {"message": f"echo {KEY}"}}, {})]
+            with self.subTest(status=status), self.assertRaises(providers.RemoteStop) as caught:
+                self.provider().ask("my-model", self.MESSAGES, self.SCHEMA)
+            self.assertNotIn(KEY, str(caught.exception))
+        self.seen.clear()
+        self.answers = [(307, {}, {"location": self.url + "/elsewhere"})]
+        with self.assertRaises(providers.RemoteStop):
+            self.provider().ask("my-model", self.MESSAGES, self.SCHEMA)
+        self.assertEqual(len(self.seen), 1)
+
+    def test_rate_limit_refusal_and_cut_off(self):
+        self.answers = [(429, {}, {"retry-after": "7"})] * 3
+        p, waits = self.provider(), []
+        p.sleep = waits.append
+        with self.assertRaises(providers.CallFailed):
+            p.ask("my-model", self.MESSAGES, self.SCHEMA)
+        self.assertEqual((len(self.seen), waits), (3, [7.0, 7.0]))
+        self.answers = [self.completion(None, refusal="no"), self.completion("{", finish="length")]
+        for text in ("a", "b"):
+            with self.assertRaises(providers.CallFailed):
+                p.ask("my-model", [{"role": "user", "content": text}], self.SCHEMA)
+        self.assertEqual(p.refusals, 1)
+
+    def test_check_sends_no_code(self):
+        self.answers = [(200, {"data": [{"id": "my-model"}]}, {}), (200, {"data": [{"id": "other"}]}, {})]
+        self.provider().check("my-model")
+        with self.assertRaises(providers.RemoteStop):
+            self.provider().check("my-model")
+        self.assertEqual([(m, p, b) for m, p, _, b in self.seen], [("GET", "/v1/models", None)] * 2)
+
+
+class OpenAIEndToEndTests(ScanCase):
+    """A whole scan through sastllm.py against a fake server on localhost."""
+
+    def test_full_scan(self):
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def reply(self, obj):
+                data = json.dumps(obj).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                self.reply({"data": [{"id": "my-model"}]})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                seen.append(body)
+                schema = body["response_format"]["json_schema"]["schema"]
+                answer = fake_answer({"model": body["model"], "messages": body["messages"], "format": schema})
+                self.reply({"choices": [{"message": answer["message"], "finish_reason": "stop"}]})
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        argv = ["sastllm.py", str(self.target), "--combine", "--llm-provider", "openai-compatible",
+                "--llm-url", url, "--model", "my-model", "--allow-remote", "--out", str(self.out)]
+        printed = io.StringIO()
+        with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, {providers.KEY_VAR: KEY}), \
+                mock.patch.dict(scanners.RUNNERS, {"semgrep": fake_scanner("semgrep"), "gitleaks": gitleaks()}), \
+                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+            sastllm.main()
+        self.assertTrue(seen)
+        self.assertNotIn(PASSWORD, json.dumps(seen))
+        facts = self.remote_facts()
+        self.assertEqual((facts["provider"], facts["host"], facts["files_not_read"]),
+                         ("openai-compatible", url.split("/")[2], []))
+        for path in self.out.iterdir():
+            self.assertNotIn(KEY, path.read_text(), path.name)
+        self.assertNotIn(KEY, printed.getvalue())
 
 
 if __name__ == "__main__":

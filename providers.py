@@ -7,11 +7,16 @@ Error messages are written here: the server's own reply is never printed or
 stored, so it cannot leak the API key or code into a report or a log.
 """
 import hashlib
+import http.client
+import ipaddress
 import json
 import os
 import re
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import llm
 
@@ -23,6 +28,7 @@ MAX_FAILED_IN_ROW = 5        # then the scan stops
 DEFAULT_MAX_REQUESTS = 500   # per scan
 MAX_TOKENS = 16000           # includes the model's thinking
 EFFORT = "medium"
+OPENAI_MAX_TOKENS = 4096     # many self-hosted servers have small context windows
 # models that accept the server-side refusal fallback
 FALLBACK_MODELS = {"claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5",
                    "claude-fable-5-1", "claude-fable-5-2"}
@@ -318,3 +324,114 @@ class AnthropicProvider(Provider):
         return Reply("".join(b.text for b in blocks if b.type == "text"),
                      served_by=response.model if fell_back else None,
                      cut_off=response.stop_reason == "max_tokens", **tokens)
+
+
+# ------------------------------------------------------------ OpenAI-compatible URL
+
+def is_loopback(host):
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def check_url(url):
+    """The base URL of an OpenAI-compatible server (usually ends in /v1), or
+    ValueError. https only, except on this machine: the key and the code travel on it."""
+    u = urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError("--llm-url must be a full address, for example https://host/v1")
+    if u.username or u.password or u.query or u.fragment:
+        raise ValueError("--llm-url must not hold a password, a ? or a # (it is written to the report)")
+    if u.scheme == "http" and not is_loopback(u.hostname):
+        raise ValueError("--llm-url must use https, because the key and your code travel on it "
+                         "(http is only allowed for localhost)")
+    return url.rstrip("/")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would carry the key and the code to another address."""
+
+    def redirect_request(self, *a):
+        return None  # urllib then raises the 3xx as an HTTPError
+
+
+class OpenAIProvider(Provider):
+    """Chat completions with a JSON schema, as served by OpenAI, vLLM, llama.cpp and others."""
+    name, label = "openai-compatible", "OpenAI-compatible server"
+
+    def __init__(self, api_key, model, url, max_requests=DEFAULT_MAX_REQUESTS, timeout=300):
+        super().__init__(model, max_requests)
+        self.base_url = check_url(url)
+        self.host = urlsplit(self.base_url).netloc
+        self.timeout = timeout
+        self._key = api_key
+        handlers = [_NoRedirect()]
+        if is_loopback(urlsplit(self.base_url).hostname):
+            handlers.append(urllib.request.ProxyHandler({}))  # never through a proxy
+        self._opener = urllib.request.build_opener(*handlers)
+
+    def _request(self, path, payload=None):
+        headers = {"Content-Type": "application/json"}
+        if self._key:
+            headers["Authorization"] = f"Bearer {self._key}"
+        data = None if payload is None else json.dumps(payload).encode()
+        try:
+            req = urllib.request.Request(self.base_url + path, data=data, headers=headers)
+            with self._opener.open(req, timeout=self.timeout) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            with e:
+                raise self._error(e) from None
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+            reason = getattr(e, "reason", e)
+            raise Retry("timed out" if isinstance(reason, TimeoutError) else "connection failed") from None
+        except ValueError:  # not JSON, or a key with characters no header can carry
+            raise CallFailed("unreadable answer or request") from None
+
+    def _error(self, e):
+        said = f"HTTP {e.code}"
+        if e.code == 401:
+            return RemoteStop(f"the API key was rejected ({said})")
+        if e.code in (402, 403):
+            return RemoteStop(f"the account may not make this request: check billing and access ({said})")
+        if e.code == 404:
+            return RemoteStop(f"unknown model or address; --llm-url usually ends in /v1 ({said})")
+        if 300 <= e.code < 400:
+            return RemoteStop(f"the server answered with a redirect, which is not followed ({said})")
+        if e.code in (408, 409, 429) or e.code >= 500:
+            try:
+                wait = max(0.0, float(e.headers.get("retry-after")))
+            except (TypeError, ValueError):
+                wait = None
+            return Retry(said, wait)
+        return CallFailed(said)
+
+    def check(self, model):
+        try:
+            listed = {m.get("id") for m in self._request("/models").get("data", [])}
+        except (RemoteStop, Retry, CallFailed) as e:
+            raise RemoteStop(f"cannot reach {self.host}: {e}") from None
+        except (AttributeError, TypeError):
+            raise RemoteStop(f"{self.host} did not send a list of models") from None
+        if model not in listed:
+            raise RemoteStop(f"{self.host} does not offer the model {model}")
+
+    def send(self, model, messages, schema):
+        data = self._request("/chat/completions", {
+            "model": model, "messages": messages, "temperature": 0, "max_tokens": OPENAI_MAX_TOKENS,
+            "response_format": {"type": "json_schema", "json_schema": {
+                "name": "answer", "strict": True, "schema": strict_schema(schema)}}})
+        try:
+            choice = data["choices"][0]
+            message, finish = choice["message"], choice.get("finish_reason")
+            usage = data.get("usage") or {}
+            tokens = {"input_tokens": int(usage.get("prompt_tokens") or 0),
+                      "output_tokens": int(usage.get("completion_tokens") or 0)}
+            if message.get("refusal") or finish == "content_filter":
+                return Reply(refused=True, **tokens)
+            return Reply(str(message.get("content") or ""), cut_off=finish == "length", **tokens)
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+            raise CallFailed("unreadable answer") from None

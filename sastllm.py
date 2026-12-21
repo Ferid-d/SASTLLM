@@ -91,10 +91,14 @@ def parse_args():
     p.add_argument("--model", default=None,
                    help="model name (default: qwen2.5-coder:7b with Ollama, "
                         f"{providers.DEFAULT_CLAUDE_MODEL} with --llm-provider anthropic)")
-    p.add_argument("--llm-provider", choices=["ollama", "anthropic"], default="ollama",
+    p.add_argument("--llm-provider", choices=["ollama", "anthropic", "openai-compatible"], default="ollama",
                    help="where the model runs. ollama (default): on this machine, nothing is sent. "
-                        "anthropic: the Claude API; your source code is sent there. Needs --allow-remote "
-                        f"and the API key in the environment variable {providers.KEY_VAR}")
+                        "anthropic: the Claude API. openai-compatible: the server given with --llm-url. "
+                        "Both send your source code there and need --allow-remote. The API key is read from "
+                        f"the environment variable {providers.KEY_VAR}")
+    p.add_argument("--llm-url", default=None,
+                   help="base URL of an OpenAI-compatible server, for example https://host/v1 "
+                        "(https only, except localhost)")
     p.add_argument("--allow-remote", action="store_true",
                    help="confirm that your source code may be sent to the remote model provider")
     p.add_argument("--max-requests", type=int, default=providers.DEFAULT_MAX_REQUESTS,
@@ -143,15 +147,25 @@ def parse_args():
     args = p.parse_args()
 
     args.remote = args.llm_provider != "ollama" and not args.from_run
+    if args.llm_url is not None and args.llm_provider != "openai-compatible":
+        fail("--llm-url only works with --llm-provider openai-compatible.")
+    if args.remote and args.llm_provider == "openai-compatible":
+        if not args.llm_url or args.model is None:
+            fail("--llm-provider openai-compatible needs --llm-url and --model.")
+        try:
+            args.llm_url = providers.check_url(args.llm_url)
+        except ValueError as e:
+            fail(str(e))
     if args.model is None:
         args.model = providers.DEFAULT_CLAUDE_MODEL if args.remote else "qwen2.5-coder:7b"
     if args.remote:
         if args.no_llm:
-            fail("--llm-provider anthropic and --no-llm contradict each other.")
+            fail("a remote --llm-provider and --no-llm contradict each other.")
         if args.reason_first:
             fail("--reason-first is only supported with Ollama.")
         if args.yes_no_score or args.score_limit is not None:
-            fail("the yes/no score is only supported with Ollama: the Claude API gives no token probabilities.")
+            fail("the yes/no score is only supported with Ollama: the Claude API gives no token probabilities, "
+                 "and it is not used with other remote servers either.")
     if args.protect_v2 and not (args.combine or args.from_run):
         fail("--protect-v2 only works with --combine or --from-run.")
     no_scanners = args.tools is not None and args.tools.strip().lower() == "none"
@@ -220,13 +234,17 @@ def fail(message):
 
 
 def make_provider(args, key):
+    if args.llm_provider == "openai-compatible":
+        return providers.OpenAIProvider(key, args.model, args.llm_url, max_requests=args.max_requests,
+                                        timeout=args.llm_timeout)
     return providers.AnthropicProvider(key, args.model, max_requests=args.max_requests,
                                        timeout=args.llm_timeout)
 
 
 def remote_warning(args, target, file_count):
     print("=" * 72, file=sys.stderr)
-    print(f"REMOTE MODE: your source code will be SENT TO AN EXTERNAL SERVICE ({args.llm_provider}).\n"
+    where = args.llm_url if args.llm_provider == "openai-compatible" else "Anthropic, api.anthropic.com"
+    print(f"REMOTE MODE: your source code will be SENT TO AN EXTERNAL SERVICE ({where}).\n"
           f"Code files of {target} ({file_count}) are sent in full, not only snippets,\n"
           "including comments unless they are stripped, and any passwords or keys in them.\n"
           "What Gitleaks finds is masked, but it does not find everything.\n"
@@ -240,7 +258,9 @@ def start_remote(args, target, key):
     if not args.allow_remote:
         fail("nothing was sent. To send your code to the remote model, add --allow-remote.")
     if not key:
-        fail(f"set the API key in the environment variable {providers.KEY_VAR}.")
+        if args.llm_provider == "anthropic":
+            fail(f"set the API key in the environment variable {providers.KEY_VAR}.")
+        print(f"Note: {providers.KEY_VAR} is not set, so requests are sent without a key.", file=sys.stderr)
     try:
         provider = make_provider(args, key)
         for model in dict.fromkeys(m for m in (args.model, args.second_opinion_model, args.fallback_model) if m):
