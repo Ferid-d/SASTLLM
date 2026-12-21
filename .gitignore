@@ -36,3 +36,15 @@ CLEANUP.md
 # human feedback answers (local only, can contain code from scanned projects)
 .sastllm/
 feedback*.jsonl
+# more scan output: the stored test run, single scanner files and replay output
+final_test_00/
+gitleaks.json
+semgrep.json
+*_replay.*
+llm_cache.tmp
+# more secrets and archives
+.env.*
+github_token
+.git-credentials
+api_key
+*.tar.gz
