@@ -42,12 +42,18 @@
               <button type="submit" class="primary">Upload zip</button>
             </form>
             <p class="hint" id="upload-status"></p>
-            <p class="hint">The scan runs on this machine. Your code is not sent anywhere.</p>
+            <p class="hint" id="home-note">The scan runs on this machine. Your code is not sent anywhere.</p>
           </div>
         </section>
 
         <section id="job" hidden>
           <div class="heading"><h2>SASTLLM</h2><p id="job-state"></p></div>
+
+          <div id="consent" class="notice bad" hidden>
+            <p><b>Remote mode: this scan sends your source code to an external service.</b></p>
+            <p id="consent-text"></p>
+            <label><input type="checkbox" id="allow-remote"> I am allowed to send this code there, and I want to.</label>
+          </div>
 
           <div class="actions">
             <a class="button primary" id="open-findings" hidden>Findings by category</a>
@@ -69,6 +75,7 @@
           </div>
 
           <div id="results" hidden>
+            <p id="remote-note" class="notice bad" hidden></p>
             <ul id="warnings" class="notice bad" hidden></ul>
             <p id="no-results" class="notice bad" hidden>No result files found for this job.</p>
 

@@ -102,6 +102,11 @@ accept `temperature: 0` and a JSON schema as `response_format`, with a context w
 - A request that Claude declines is answered by its automatic fallback model; such answers are marked.
 - **The measured results below are for the local model only.** They do not apply to a remote model.
 
+In the web UI the provider is chosen when the server starts, never in the browser:
+`SASTLLM_API_KEY=... python3 webui.py --llm-provider anthropic` (or `openai-compatible` with `--llm-url` and
+`--model`). Every scan then shows the warning and needs its checkbox ticked, and the server refuses to start
+a scan without it. The key stays in the server's environment and is never sent to the browser.
+
 ## Results
 
 Results are LLM-assisted. Review each finding before you act on it.

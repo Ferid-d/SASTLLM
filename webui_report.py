@@ -233,6 +233,7 @@ def build_report(out_dir, code_dir, category_file=CATEGORY_FILE):
     return {"entries": entries, "dismissed": dismissed, "not_counted": not_counted, "categories": [c["name"] for c in cats],
             "file_counts": combined.get("counts") or {}, "seconds": meta.get("seconds") or 0,
             "date": meta.get("date", ""), "model": meta.get("model", ""),
+            "remote": meta.get("remote"),
             "warnings": [warning] if warning else []}
 
 
@@ -304,15 +305,19 @@ def render_page(report, job, warnings=()):
            f'<h1>{esc(job["name"])}</h1></div>',
            f'<a class="button" href="{job_link}">&larr; Back to the scan</a></header>',
            '<div class="report">']
+    remote = report.get("remote")
     all_warnings = list(warnings) + report["warnings"]
+    if remote:
+        all_warnings.insert(0, f'Remote scan: the code was sent to {remote.get("host")} '
+                               f'(model {remote.get("model")}). Accuracy with this model is not measured.')
     if all_warnings:
         out.append('<ul class="notice bad">' + "".join(f"<li>{esc(w)}</li>" for w in all_warnings) + "</ul>")
 
     out += ['<div class="card summary">', '<h2>Summary</h2>',
             f'<p class="hint">Scan date: {esc(report["date"])} · Model: {esc(report["model"])} · '
             f'Scan time: {_duration(report["seconds"])}</p>',
-            '<p class="hint">Explanations and fixes are written by the local model and are not verified. '
-            'The evidence line is checked in the file.</p>',
+            f'<p class="hint">Explanations and fixes are written by the {"remote" if remote else "local"} '
+            'model and are not verified. The evidence line is checked in the file.</p>',
             '<h4>Findings by verdict</h4>', '<p class="tags">']
     out += [f'<span class="tag">{badge(v)} <b>{n}</b></span>' for v, n in per_verdict.items()]
     out += ['</p>', '<h4>Files by verdict</h4>', '<p class="tags">']

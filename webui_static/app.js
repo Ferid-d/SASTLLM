@@ -7,6 +7,7 @@ let maxZip = 0;
 let resultsFor = "";  // job id whose results table is already drawn
 let generation = 0;   // drops answers that arrive after the page moved on
 let sidebarShown = "";
+let remote = null;    // the server's remote model settings, or null for the local model
 
 // The verdicts the report counts as vulnerable; the other ones are listed but not counted.
 const VULNERABLE = ["HIGH", "SCANNER_REAL", "REVIEW"];
@@ -50,8 +51,15 @@ function finishText(seconds) {
   return `It will finish in approximately ${minutes} ${minutes === 1 ? "minute" : "minutes"} (around ${end}).`;
 }
 
+function remoteText(r) {
+  return `Every code file is sent in full to ${r.host} (${r.provider}, model ${r.model}), ` +
+         "including any password or key written in it. What Gitleaks finds is masked, but it does not " +
+         "find everything. It costs money, and the provider's data terms apply.";
+}
+
 function showSidebar(data) {
   maxZip = data.max_zip_bytes;
+  remote = data.remote || null;
   $("no-jobs").hidden = data.jobs.length > 0;
   const current = jobId();
   // rebuild only on a change, so keyboard focus survives the 2 second poll
@@ -75,6 +83,9 @@ async function showHome() {
   if (gen !== generation) return;
   $("title").textContent = "PHP Code Scan";
   showSidebar(data);
+  $("home-note").textContent = remote
+    ? `Remote mode. Uploading stays on this machine; when you start the scan, ${remoteText(remote)}`
+    : "The scan runs on this machine. Your code is not sent anywhere.";
 }
 
 function duration(seconds) {
@@ -201,6 +212,13 @@ async function showResults(id) {
   $("warnings").hidden = warnings.length === 0;
   if (!results) return;
   drawDashboard(id, results);
+  const used = results.remote;
+  $("remote-note").hidden = !used;
+  $("remote-note").textContent = used
+    ? `Remote scan: the code was sent to ${used.host} (model ${used.model}). ` +
+      "Explanations and fixes were written by that model and are not verified. " +
+      "Accuracy with this model is not measured."
+    : "";
   const date = results.date ? `Scan date: ${results.date}` : "";
   $("job-state").dataset.scan = [date, results.model ? `Model: ${results.model}` : ""]
     .filter(Boolean).join(" · ");
@@ -218,16 +236,21 @@ async function showJob(id) {
 
   const notes = {
     stopped: "Stopped. The downloads are partial and not final.",
-    failed: "The scan failed. See the log below.",
+    failed: job.remote
+      ? "The remote scan stopped. See the log below; a partial report.md lists what was not checked."
+      : "The scan failed. See the log below.",
     interrupted: "The server was restarted during this scan. Start it again.",
   };
   let state = `State: ${job.state}`;
   if (job.started) state += ` · time ${duration((job.ended || Date.now() / 1000) - job.started)}`;
   if (notes[job.state]) state += ` · ${notes[job.state]}`;
+  document.body.dataset.remote = job.remote ? "1" : "";  // for the wording of the help panel
   if (!running && list.running) state += " · another scan is running";
 
   $("start").hidden = running;
-  $("start").disabled = Boolean(list.running);
+  $("consent").hidden = running || !remote;
+  if (remote) $("consent-text").textContent = remoteText(remote);
+  $("start").disabled = Boolean(list.running) || Boolean(remote && !$("allow-remote").checked);
   $("start").textContent = job.state === "new" ? "Start scan" : "Scan again";
   $("start").classList.toggle("primary", job.state !== "done");
   $("open-findings").hidden = !d.category_page;
@@ -287,7 +310,9 @@ async function action(name) {
   showError("");
   $(name).disabled = true;
   try {
-    await api(`/api/jobs/${id}/${name}`, { method: "POST" });
+    const consent = name === "start" && remote && $("allow-remote").checked ? "?allow_remote=1" : "";
+    await api(`/api/jobs/${id}/${name}${consent}`, { method: "POST" });
+    if (name === "start") $("allow-remote").checked = false;  // every scan is confirmed again
     if (name === "delete") location.hash = "";
   } catch (e) {
     showError(e.message);
@@ -318,9 +343,11 @@ $("upload").addEventListener("submit", async (event) => {
 });
 
 for (const name of ["start", "stop", "delete"]) $(name).addEventListener("click", () => action(name));
+$("allow-remote").addEventListener("change", () => refresh());
 window.addEventListener("hashchange", () => {
   showError("");
   resultsFor = "";
+  $("allow-remote").checked = false;  // consent is for one job only
   delete $("job-state").dataset.scan;
   $("job-state").textContent = "";
   $("results").hidden = true;

@@ -566,7 +566,8 @@ def remote_notice(remote):
              f"model `{clean(remote.get('model'))}`).",
              f"> {remote.get('masked_values', 0)} value(s) found by Gitleaks were masked. "
              f"{remote.get('requests', 0)} request(s), {remote.get('fallback_answers', 0)} answered by a "
-             "fallback model. No yes/no score is used in remote mode.", ""]
+             "fallback model. No yes/no score is used in remote mode.",
+             "> Accuracy with this model is **not measured**: the published numbers are for the local model only.", ""]
     unread, open_findings = remote.get("files_not_read") or [], remote.get("findings_not_reviewed") or 0
     if remote.get("stopped") or unread or open_findings:
         lines += [f"> **INCOMPLETE:** {len(unread)} file(s) were not read by the model and {open_findings} "

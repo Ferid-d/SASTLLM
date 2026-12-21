@@ -20,7 +20,14 @@
     return el;
   }
 
+  let help = null;  // help.json, rendered again when the open scan changes between local and remote
+
+  // a scan made with a remote model was not explained by the local one
+  const worded = (text) => (document.body && document.body.dataset.remote
+    ? text.replace("local model", "remote model") : text);
+
   function render(data) {
+    help = data;
     byId("help-title").textContent = data.title;
     const body = byId("help-body");
     body.replaceChildren();
@@ -28,7 +35,7 @@
       body.appendChild(rich("h3", section.heading));
       const list = document.createElement("ul");
       for (const item of section.items) {
-        list.appendChild(rich("li", item));
+        list.appendChild(rich("li", worded(item)));
         const verdict = item.match(/^\*\*([A-Z_]+)\*\*:\s*(.+)$/);
         if (verdict) meanings[verdict[1]] = verdict[2];
       }
@@ -95,7 +102,7 @@
   // a click on the dimmed page: the dialog is its target, left of the panel itself
   const outside = (e) => e.target === dialog && e.clientX < dialog.getBoundingClientRect().left;
 
-  opener.addEventListener("click", () => { hideTip(); dialog.showModal(); });
+  opener.addEventListener("click", () => { hideTip(); if (help) render(help); dialog.showModal(); });
   byId("help-close").addEventListener("click", closePanel);
   // both ends must be outside, so selecting text and letting go there does not close it
   dialog.addEventListener("mousedown", (e) => { pressedOutside = outside(e); });

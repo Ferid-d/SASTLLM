@@ -10,7 +10,8 @@ as a subprocess (one scan at a time), shows progress parsed from the log, and
 shows the FINAL VERDICT table when the scan is done.
 
 It never changes the scan: it only shells out to sastllm.py. Nothing leaves the
-machine. Start it with:
+machine, unless the server was started with --llm-provider; then each scan must
+be confirmed in the browser before the code is sent. Start it with:
 
     python3 webui.py              # then open http://127.0.0.1:8005/
 
@@ -38,6 +39,7 @@ from pathlib import Path
 from urllib.parse import quote, urlparse, parse_qs
 
 import discovery
+import providers
 import webui_report
 import webui_viewer
 from combine import VERDICTS
@@ -226,15 +228,52 @@ def estimate_remaining(log_text, code_files, priors, idle=0.0):
 
 
 # ---- job store -------------------------------------------------------------
-def build_scan_cmd(code_dir, out_dir):
-    """The exact command a scan runs. Kept in one place so tests can see it."""
-    return [sys.executable, str(SASTLLM), str(code_dir),
-            "--combine", "--protect-v2", "--out", str(out_dir)]
+def remote_config(provider, url, model, env):
+    """The server's remote model settings, or None for the local Ollama. Raises
+    ValueError when they are incomplete, so the server does not start half set up."""
+    if provider == "ollama":
+        if url or model:
+            raise ValueError("--llm-url and --model only work with --llm-provider")
+        return None
+    if provider == "anthropic":
+        if url:
+            raise ValueError("--llm-url only works with --llm-provider openai-compatible")
+        if not env.get(providers.KEY_VAR):
+            raise ValueError(f"set the API key in the environment variable {providers.KEY_VAR}")
+        return {"provider": provider, "host": "api.anthropic.com",
+                "model": model or providers.DEFAULT_CLAUDE_MODEL, "url": None}
+    if not url or not model:
+        raise ValueError("--llm-provider openai-compatible needs --llm-url and --model")
+    url = providers.check_url(url)
+    return {"provider": provider, "host": urlparse(url).netloc, "model": model, "url": url}
 
 
-def scan_env(job_dir):
+def public_remote(remote):
+    """What a page may know about the remote model. Never the key."""
+    return {k: remote[k] for k in ("provider", "host", "model")} if remote else None
+
+
+class ConsentNeeded(RuntimeError):
+    pass
+
+
+def build_scan_cmd(code_dir, out_dir, remote=None):
+    """The exact command a scan runs. Kept in one place so tests can see it. The
+    remote flags are added only for a server in remote mode, after consent."""
+    cmd = [sys.executable, str(SASTLLM), str(code_dir),
+           "--combine", "--protect-v2", "--out", str(out_dir)]
+    if remote:
+        cmd += ["--llm-provider", remote["provider"], "--model", remote["model"], "--allow-remote"]
+        if remote["url"]:
+            cmd += ["--llm-url", remote["url"]]
+    return cmd
+
+
+def scan_env(job_dir, remote=None):
     """Environment of the scan process. It changes nothing in the scan itself."""
     env = dict(os.environ)
+    if not remote:
+        env.pop(providers.KEY_VAR, None)  # a local scan has no use for it
     env["PYTHONUNBUFFERED"] = "1"  # otherwise progress lines arrive in large late blocks
     # git (called by the scanners) must not pick up a repository around or inside
     # the upload, and must never run a command named in one.
@@ -318,29 +357,33 @@ class Runner:
     """Runs one scan at a time. Thread-safe. The live process is kept in memory;
     its state is also written to the job's meta.json so a page reload recovers."""
 
-    def __init__(self, store):
+    def __init__(self, store, remote=None):
         self.store = store
+        self.remote = remote  # None = local Ollama
         self.lock = threading.Lock()
         self.proc = None
         self.thread = None
         self.current = None  # job_id of the running scan
         self._stop_requested = False
 
-    def start(self, job_id, cmd=None):
+    def start(self, job_id, cmd=None, allow_remote=False):
+        if self.remote and not allow_remote:  # checked here, so no caller can skip it
+            raise ConsentNeeded(f"confirm that the code may be sent to {self.remote['host']}")
         with self.lock:
             if self.current is not None:
                 raise RuntimeError("a scan is already running")
             code = self.store.code_dir(job_id)
-            argv = cmd if cmd is not None else build_scan_cmd(code, self.store.out_dir(job_id))
+            argv = cmd if cmd is not None else build_scan_cmd(code, self.store.out_dir(job_id), self.remote)
             with open(self.store.log_path(job_id), "wb") as log:
                 # Its own process group, so Stop also reaches Semgrep and Gitleaks.
                 self.proc = subprocess.Popen(
                     argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                    cwd=str(ROOT), env=scan_env(self.store.job_dir(job_id)),
+                    cwd=str(ROOT), env=scan_env(self.store.job_dir(job_id), self.remote),
                     start_new_session=True)
             self.current = job_id
             self._stop_requested = False
             self.store.set_state(job_id, "running", started=time.time(), ended=None,
+                                 remote=public_remote(self.remote),
                                  returncode=None, code_files=len(discovery.list_files(
                                      code, self.store.out_dir(job_id))))
             self.thread = threading.Thread(target=self._wait, args=(job_id, self.proc), daemon=True)
@@ -429,7 +472,9 @@ def read_results(out_dir):
     failed = (meta.get("discovery") or {}).get("failed_files") or []
     if failed:
         warnings.append(f"The model failed on {len(failed)} file(s): " + ", ".join(failed[:10]))
+    remote = meta.get("remote") or {}
     return {"counts": verdict_block.get("counts", {}), "rows": rows,
+            "remote": {k: remote.get(k) for k in ("provider", "host", "model")} if remote else None,
             "warnings": list(dict.fromkeys(warnings)),
             "date": meta.get("date", ""), "model": meta.get("model", "")}
 
@@ -506,7 +551,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._static(path[len("/static/"):])
         if path == "/api/jobs":
             return self._json({"jobs": self.store.list(), "running": self.runner.current,
-                               "max_zip_bytes": MAX_ZIP_BYTES})
+                               "max_zip_bytes": MAX_ZIP_BYTES,
+                               "remote": public_remote(self.runner.remote)})
 
         parts = [p for p in path.split("/") if p]
         # /jobs/<id>/report: the findings by category, as a page
@@ -545,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(404, "no such job")
             action = parts[3]
             if action == "start":
-                return self._start(job_id)
+                return self._start(job_id, parse_qs(u.query))
             if action == "stop":
                 return self._stop(job_id)
             if action == "delete":
@@ -594,9 +640,11 @@ class Handler(BaseHTTPRequestHandler):
         self.store.set_state(job_id, "new", extracted=info)
         return self._json({"job": self.store.meta(job_id)})
 
-    def _start(self, job_id):
+    def _start(self, job_id, query):
         try:
-            self.runner.start(job_id)
+            self.runner.start(job_id, allow_remote=query.get("allow_remote") == ["1"])
+        except ConsentNeeded as e:
+            return self._err(400, str(e))
         except RuntimeError as e:
             return self._err(409, str(e))
         return self._json({"job": self.store.meta(job_id)})
@@ -618,8 +666,10 @@ class Handler(BaseHTTPRequestHandler):
         text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
         progress = parse_progress(text) if text else None
         remaining = None
-        if meta.get("state") == "running" and text:
-            others = (self.store.log_path(j["id"]) for j in self.store.list() if j["id"] != job_id)
+        # no finish estimate for a remote scan: the starting values are for a local model
+        if meta.get("state") == "running" and text and not meta.get("remote"):
+            others = (self.store.log_path(j["id"]) for j in self.store.list()
+                      if j["id"] != job_id and not j.get("remote"))
             priors = past_rates(f.read_text(encoding="utf-8", errors="replace")
                                 for f in others if f.exists())
             remaining = estimate_remaining(text, meta.get("code_files", 0), priors,
@@ -703,11 +753,11 @@ class Handler(BaseHTTPRequestHandler):
                    extra={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
-def make_server(port, jobs_root):
+def make_server(port, jobs_root, remote=None):
     """Bind to 127.0.0.1 (never another address) and attach the job store."""
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     httpd.store = JobStore(jobs_root)
-    httpd.runner = Runner(httpd.store)
+    httpd.runner = Runner(httpd.store, remote)
     return httpd
 
 
@@ -715,8 +765,8 @@ def _interrupt(signum, frame):
     raise KeyboardInterrupt
 
 
-def serve(port=8005, jobs_root=None):
-    httpd = make_server(port, jobs_root or DEFAULT_JOBS)  # binds first: a second copy fails here
+def serve(port=8005, jobs_root=None, remote=None):
+    httpd = make_server(port, jobs_root or DEFAULT_JOBS, remote)  # binds first: a second copy fails here
     httpd.runner.reconcile_startup()
     # A real SIGINT handler even if started with "&": the scan inherits the default
     # and Stop works. SIGTERM and a closed terminal also stop the running scan.
@@ -725,7 +775,11 @@ def serve(port=8005, jobs_root=None):
     if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
         signal.signal(signal.SIGHUP, _interrupt)
     print(f"sastllm web UI on http://127.0.0.1:{httpd.server_address[1]}/  (jobs in {httpd.store.root})")
-    print("Local only. Nothing is sent to the internet. Press Ctrl+C to stop.", flush=True)
+    if remote:
+        print(f"REMOTE MODE: a scan you confirm in the browser sends the uploaded code to {remote['host']} "
+              f"(model {remote['model']}).\nThe page itself stays on this machine. Press Ctrl+C to stop.", flush=True)
+    else:
+        print("Local only. Nothing is sent to the internet. Press Ctrl+C to stop.", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
@@ -742,5 +796,14 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Local web UI for sastllm (binds to 127.0.0.1).")
     ap.add_argument("--port", type=int, default=8005)
     ap.add_argument("--jobs", default=None, help=f"jobs folder (default {DEFAULT_JOBS})")
+    ap.add_argument("--llm-provider", choices=["ollama", "anthropic", "openai-compatible"], default="ollama",
+                    help="ollama (default): local. Other choices SEND the uploaded code to that service, "
+                         f"after a confirmation in the browser; the key is read from {providers.KEY_VAR}")
+    ap.add_argument("--llm-url", default=None, help="base URL for --llm-provider openai-compatible")
+    ap.add_argument("--model", default=None, help="remote model name")
     args = ap.parse_args()
-    serve(args.port, args.jobs)
+    try:
+        remote = remote_config(args.llm_provider, args.llm_url, args.model, os.environ)
+    except ValueError as e:
+        ap.error(str(e))
+    serve(args.port, args.jobs, remote)

@@ -4,6 +4,7 @@ use a fake provider, and the Claude adapter talks to a fake server on 127.0.0.1.
     python3 -I tests/test_remote.py
 """
 import contextlib
+import http.client
 import importlib.util
 import io
 import json
@@ -24,6 +25,8 @@ import llm  # noqa: E402
 import providers  # noqa: E402
 import sastllm  # noqa: E402
 import scanners  # noqa: E402
+import webui  # noqa: E402
+import webui_report  # noqa: E402
 from test_default_mode_requests import PROJECT, fake_answer, fake_scanner  # noqa: E402
 
 KEY = "sk-test-never-in-any-output-0123456789"
@@ -146,6 +149,7 @@ class RemoteScanTests(ScanCase):
         report = self.output("report.md").splitlines()
         self.assertTrue(report[2].startswith("> **REMOTE MODE:**"), report[:5])
         self.assertIn("claude-sonnet-5-5", report[2])
+        self.assertIn("**not measured**", self.output("report.md"))
         self.assertNotIn("**INCOMPLETE:**", self.output("report.md"))
         facts = self.remote_facts()
         self.assertEqual((facts["provider"], facts["model"], facts["files_not_read"]),
@@ -548,6 +552,107 @@ class OpenAIEndToEndTests(ScanCase):
         for path in self.out.iterdir():
             self.assertNotIn(KEY, path.read_text(), path.name)
         self.assertNotIn(KEY, printed.getvalue())
+
+
+REMOTE = {"provider": "openai-compatible", "host": "llm.example.internal", "model": "my-model",
+          "url": "https://llm.example.internal/v1"}
+
+
+class WebRemoteTests(unittest.TestCase):
+    def serve(self, remote):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        httpd = webui.make_server(0, Path(tmp.name) / "jobs", remote)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        job = httpd.store.create("p.zip")
+        (httpd.store.code_dir(job) / "a.php").write_text("<?php echo 1;")
+        return httpd, job
+
+    def request(self, httpd, method, path):
+        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+        self.addCleanup(conn.close)
+        conn.request(method, path)
+        res = conn.getresponse()
+        return res.status, res.read().decode()
+
+    def start(self, httpd, job, query=""):
+        """POST start with a harmless command in place of the scan -> (status, body, commands)."""
+        built = []
+        real = webui.build_scan_cmd
+
+        def harmless(code, out, remote=None):
+            built.append(real(code, out, remote))
+            return [sys.executable, "-c", "import os; print(os.environ.get('SASTLLM_API_KEY', 'no key'))"]
+
+        with mock.patch.object(webui, "build_scan_cmd", harmless), \
+                mock.patch.dict(os.environ, {providers.KEY_VAR: KEY}):
+            status, body = self.request(httpd, "POST", f"/api/jobs/{job}/start{query}")
+        if httpd.runner.thread:
+            httpd.runner.thread.join(20)
+        return status, body, built
+
+    def test_no_scan_starts_without_consent(self):
+        httpd, job = self.serve(REMOTE)
+        for query in ("", "?allow_remote=0", "?allow_remote="):
+            status, body, built = self.start(httpd, job, query)
+            self.assertEqual((status, built), (400, []), query)
+            self.assertIn("llm.example.internal", body)
+        with self.assertRaises(webui.ConsentNeeded):
+            httpd.runner.start(job)  # no other caller can skip it either
+        self.assertEqual(httpd.store.meta(job)["state"], "new")
+
+        status, body, built = self.start(httpd, job, "?allow_remote=1")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(built[0][-7:], ["--llm-provider", "openai-compatible", "--model", "my-model",
+                                         "--allow-remote", "--llm-url", "https://llm.example.internal/v1"])
+        self.assertEqual(httpd.store.meta(job)["remote"]["host"], "llm.example.internal")
+        for path in ("/api/jobs", f"/api/jobs/{job}", f"/api/jobs/{job}/results"):
+            text = self.request(httpd, "GET", path)[1]
+            if path == "/api/jobs":
+                self.assertEqual(json.loads(text)["remote"],
+                                 {k: REMOTE[k] for k in ("provider", "host", "model")})
+            if "log_tail" not in text:
+                self.assertNotIn(KEY, text, path)
+
+    def test_local_server_is_as_before(self):
+        httpd, job = self.serve(None)
+        status, body, built = self.start(httpd, job)
+        self.assertEqual(status, 200, body)
+        self.assertNotIn("--allow-remote", built[0])
+        self.assertIn("no key", httpd.store.log_path(job).read_text())  # not passed to a local scan
+        self.assertIsNone(json.loads(self.request(httpd, "GET", "/api/jobs")[1])["remote"])
+
+    def test_server_settings(self):
+        env = {providers.KEY_VAR: KEY}
+        self.assertIsNone(webui.remote_config("ollama", None, None, env))
+        claude = webui.remote_config("anthropic", None, None, env)
+        self.assertEqual((claude["model"], claude["host"]), ("claude-sonnet-5-5", "api.anthropic.com"))
+        self.assertNotIn(KEY, json.dumps(claude))
+        for bad in (("anthropic", None, None, {}), ("openai-compatible", None, "m", env),
+                    ("openai-compatible", "https://h/v1", None, env),
+                    ("openai-compatible", "http://h.internal/v1", "m", env),
+                    ("ollama", "https://h/v1", None, env)):
+            with self.subTest(args=bad[:3]), self.assertRaises(ValueError):
+                webui.remote_config(*bad)
+
+    def test_page_warns_and_wording_follows_the_run(self):
+        html = (ROOT / "webui_static" / "index.html").read_text()
+        for part in ('id="allow-remote"', "sends your source code to an external service"):
+            self.assertIn(part, html)
+        self.assertIn('Boolean(remote && !$("allow-remote").checked)',
+                      (ROOT / "webui_static" / "app.js").read_text())
+        report = {"entries": [], "dismissed": 0, "not_counted": 0, "categories": [], "file_counts": {},
+                  "seconds": 1, "date": "", "model": "m", "warnings": []}
+        job = {"id": "a" * 12, "name": "p"}
+        local = webui_report.render_page(report, job)
+        self.assertIn("written by the local model", local)
+        remote = webui_report.render_page({**report, "remote": {"host": "h<x>", "model": "m"}}, job)
+        self.assertIn("written by the remote model", remote)
+        self.assertIn("the code was sent to h&lt;x&gt;", remote)
+        self.assertIn("is not measured", remote)
+        self.assertNotIn("not measured", local)
 
 
 if __name__ == "__main__":
