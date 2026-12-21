@@ -270,10 +270,9 @@ def _finding_html(e):
     if e["rule"]:
         out.append(f'<p><b>Scanner rule</b> {esc(e["rule"])}</p>')
     if e["model"]:
-        out.append(f'<div class="claim"><span class="label">model said, not verified</span>{esc(e["model"])}</div>')
+        out.append(f'<div class="claim"><span class="label">Model\'s explanation</span>{esc(e["model"])}</div>')
     if e["fix"]:
-        out.append('<div class="claim"><span class="label">model suggestion, not verified</span>'
-                   f'<b>Suggested fix:</b> {esc(e["fix"])}</div>')
+        out.append(f'<div class="claim"><span class="label">Suggested fix</span>{esc(e["fix"])}</div>')
     if e["note"]:
         out.append(f'<p class="hint">Tool note: {esc(e["note"])}</p>')
     out.append("</article>")
@@ -310,6 +309,8 @@ def render_page(report, job, warnings=()):
     out += ['<div class="card summary">', '<h2>Summary</h2>',
             f'<p class="hint">Scan date: {esc(report["date"])} · Model: {esc(report["model"])} · '
             f'Scan time: {_duration(report["seconds"])}</p>',
+            '<p class="hint">Explanations and fixes are written by the local model and are not verified. '
+            'The evidence line is checked in the file.</p>',
             '<h4>Findings by verdict</h4>', '<p class="tags">']
     out += [f'<span class="tag">{_badge(v)} <b>{n}</b></span>' for v, n in per_verdict.items()]
     out += ['</p>', '<h4>Files by verdict</h4>', '<p class="tags">']

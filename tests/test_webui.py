@@ -350,8 +350,10 @@ class ReportTests(TempCase):
         self.assertNotIn("<img", page)
         self.assertEqual(page.count("<script"), 1)  # only our own report.js
         self.assertGreater(page.count("&lt;script&gt;alert(1)&lt;/script&gt;"), 8)
-        self.assertIn("model said, not verified", page)
-        self.assertIn("model suggestion, not verified", page)
+        self.assertIn('<span class="label">Model\'s explanation</span>', page)
+        self.assertIn('<span class="label">Suggested fix</span>', page)
+        self.assertIn('<b>Evidence line</b>', page)
+        self.assertEqual(page.count("not verified"), 1)  # one line at the top, not in every box
 
     def test_no_fix_shows_nothing(self):
         page = wr.render_page(self.entries(finding(1, 1, ["CWE-89"])), {"id": "a" * 12, "name": "n"})

@@ -144,5 +144,5 @@ code { font-family: ui-monospace, monospace; font-size: 13px; }
 .source .row.flagged { background: #4b2a63; box-shadow: inset 4px 0 0 #ee5f5f; }
 .source .no { display: inline-block; width: 52px; padding-right: 12px; text-align: right; color: #8c88a0; user-select: none; }
 .claim { padding: 10px 14px; border-left: 3px solid var(--line); background: var(--panel); border-radius: 0 8px 8px 0; font-size: 14px; }
-.label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 11px; font-weight: 700; }
 .lower { margin-top: 14px; }
