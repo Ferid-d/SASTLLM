@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <title>sastllm</title>
-  <!-- a shield (security) around a code tag (source code) -->
-  <path d="M16 1.5 28.5 6v9.6c0 7.4-5.1 12.8-12.5 14.9C8.6 28.4 3.5 23 3.5 15.6V6z" fill="#6b34fd"/>
-  <g fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M11.5 11.5 7.5 15.7l4 4.2M20.500 11.500l4 4.2-4 4.200" stroke="#fff"/>
-    <path d="M17.800 10.400 14.200 21" stroke="#95c6f6"/>
-  </g>
-</svg>

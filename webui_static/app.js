@@ -209,6 +209,9 @@ async function showJob(id) {
   $("start").hidden = running;
   $("start").disabled = Boolean(list.running);
   $("start").textContent = job.state === "new" ? "Start scan" : "Scan again";
+  $("start").classList.toggle("primary", job.state !== "done");
+  $("open-findings").hidden = !d.category_page;
+  $("open-findings").href = `/jobs/${id}/report`;
   $("stop").hidden = !running;
   $("delete").disabled = running;
 

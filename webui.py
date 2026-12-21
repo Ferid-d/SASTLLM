@@ -38,6 +38,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 import discovery
+import webui_report
 from combine import VERDICTS
 
 ROOT = Path(__file__).resolve().parent
@@ -437,7 +438,7 @@ STATIC_DIR = ROOT / "webui_static"
 STATIC_TYPES = {".html": "text/html; charset=utf-8",
                 ".js": "text/javascript; charset=utf-8",
                 ".css": "text/css; charset=utf-8",
-                ".svg": "image/svg+xml"}
+                ".png": "image/png"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -506,6 +507,9 @@ class Handler(BaseHTTPRequestHandler):
                                "max_zip_bytes": MAX_ZIP_BYTES})
 
         parts = [p for p in path.split("/") if p]
+        # /jobs/<id>/report: the findings by category, as a page
+        if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "report":
+            return self._report_page(parts[1])
         # /api/jobs/<id>[/results|/download/<f>]
         if len(parts) >= 3 and parts[0] == "api" and parts[1] == "jobs":
             job_id = self._job_from(parts)
@@ -621,7 +625,19 @@ class Handler(BaseHTTPRequestHandler):
             "has_report": (out / "report.md").exists(),
             "has_findings": (out / "findings.json").exists(),
             "has_results": (out / "final_result.json").exists(),
+            "category_page": meta.get("state") == "done" and (out / "final_result.json").exists(),
         })
+
+    def _report_page(self, job_id):
+        if not self.store.exists(job_id) or self.store.meta(job_id).get("state") != "done":
+            return self._err(404, "no finished scan with this id")
+        out = self.store.out_dir(job_id)
+        report = webui_report.build_report(out, self.store.code_dir(job_id))
+        if report is None:
+            return self._err(404, "this scan left no results")
+        warnings = (read_results(out) or {}).get("warnings", [])
+        page = webui_report.render_page(report, self.store.meta(job_id), warnings)
+        self._send(200, page.encode("utf-8", "replace"), "text/html; charset=utf-8")
 
     def _download(self, job_id, fname):
         allowed = {"report.md": "text/markdown; charset=utf-8",

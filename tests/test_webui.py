@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import webui  # noqa: E402
+import webui_report as wr  # noqa: E402
 
 
 class TempCase(unittest.TestCase):
@@ -233,6 +234,130 @@ class ParseTests(TempCase):
         self.assertIsNone(webui.read_results(self.tmp))
 
 
+def finding(number, line, cwe, llm_class=None, path="a.php", verdict=None, **review):
+    """A finding shaped like the ones in findings.json."""
+    llm = llm_class is not None
+    item = {"id": number, "path": path, "line": line, "cwe": cwe,
+            "tools": ["llm-discovery"] if llm else ["Semgrep"],
+            "rules": [f"llm-discovery: {llm_class}" if llm else "Semgrep: rules.php.tainted-sql-string"],
+            "messages": [f"llm-discovery: {llm_class}: because" if llm else "Semgrep: rule text"],
+            "review": {"verdict": verdict or ("VULNERABLE" if llm else "REAL"), "evidence": "", "fix": "",
+                       "answered_by": "m", **review}}
+    if llm:
+        item["origin"] = "discovery"
+    return item
+
+
+def write_scan(out_dir, findings, path="a.php"):
+    refs = [{"id": f["id"]} for f in findings]
+    (out_dir / "findings.json").write_text(json.dumps({"findings": findings, "meta": {
+        "seconds": 75, "date": "d", "model": "m",
+        "combine": {"counts": {"HIGH": 1}, "files": {path: {"findings": refs}}}}}))
+
+
+class CategoryTests(TempCase):
+    def setUp(self):
+        super().setUp()
+        self.cats, warning = wr.load_categories()
+        self.assertEqual(warning, "")
+
+    def category(self, cwe, llm_class=None):
+        return wr.categorize(finding(1, 1, cwe, llm_class), self.cats)
+
+    def test_cwe_variants(self):
+        long = "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+        for cwe in ([long], ["CWE-89"], ["cwe-089"], ["CWE_89"], ["89"], [89], "CWE-89"):
+            with self.subTest(cwe=cwe):
+                self.assertEqual(self.category(cwe), "SQL injection")
+
+    def test_first_cwe_that_is_listed_wins(self):
+        self.assertEqual(self.category(["CWE-94: Code Injection", "CWE-78: OS Command"]), "Command injection")
+
+    def test_missing_and_unknown_cwe_go_to_others(self):
+        for cwe in ([], None, [""], ["unknown"], ["CWE-12345"]):
+            with self.subTest(cwe=cwe):
+                self.assertEqual(self.category(cwe), "Others")
+        self.assertEqual(self.category([], "SQL injection"), "Others")  # no CWE: Others
+
+    def test_model_class_name_beats_its_cwe(self):
+        self.assertEqual(self.category(["CWE-94"], "Local File Inclusion (LFI)"), "File inclusion (LFI/RFI)")
+        self.assertEqual(self.category(["CWE-79"], "Clickjacking"), "Others")
+        self.assertEqual(self.category(["CWE-91"], "Insecure direct object reference"),
+                         "IDOR / broken access control")
+
+    def test_every_required_category_exists(self):
+        names = [c["name"] for c in self.cats]
+        self.assertEqual(len(names), 16)
+        self.assertEqual(names[-1], "Others")
+
+    def test_edited_and_broken_file(self):
+        path = self.tmp / "c.json"
+        path.write_text(json.dumps({"categories": [{"name": "Mine", "cwe": ["CWE-89"]}]}))
+        cats, warning = wr.load_categories(path)
+        self.assertEqual((wr.categorize(finding(1, 1, ["CWE-89"]), cats), warning), ("Mine", ""))
+        self.assertEqual(wr.categorize(finding(1, 1, ["CWE-79"]), cats), "Others")
+        path.write_text("{ not json")
+        cats, warning = wr.load_categories(path)
+        self.assertEqual([c["name"] for c in cats], ["Others"])
+        self.assertIn("could not be read", warning)
+
+
+class ReportTests(TempCase):
+    def entries(self, *findings):
+        write_scan(self.tmp, list(findings))
+        return wr.build_report(self.tmp, self.tmp)
+
+    def test_verdicts_pairing_and_dismissed(self):
+        low = finding(3, 40, ["CWE-79"], "XSS")
+        low["protection_check"] = {"lowered": True}
+        report = self.entries(
+            finding(1, 10, ["CWE-89"], "SQL injection"), finding(2, 12, ["CWE-89"]), low,
+            finding(4, 60, ["CWE-89"]), finding(5, 80, ["CWE-89"], verdict="UNCERTAIN"),
+            finding(6, 99, ["CWE-89"], verdict="FALSE_POSITIVE"))
+        got = [(e["verdict"], e["line"], e["source"]) for e in report["entries"]]
+        self.assertEqual(got, [("HIGH", 10, "Semgrep + LLM"), ("SCANNER_REAL", 60, "Semgrep"),
+                               ("REVIEW_LOW", 40, "LLM"), ("SCANNER_UNCERTAIN", 80, "Semgrep")])
+        self.assertEqual(report["entries"][0]["lines"], [10, 12])
+        self.assertEqual(report["dismissed"], 1)
+
+    def test_pair_of_different_categories_stays_apart(self):
+        report = self.entries(finding(1, 10, ["CWE-79"], "XSS"), finding(2, 12, ["CWE-89"]))
+        self.assertEqual([(e["verdict"], e["source"], e["also"]) for e in report["entries"]],
+                         [("HIGH", "LLM", [12]), ("HIGH", "Semgrep", [10])])
+
+    def test_snippet_marks_the_line_and_stays_inside_the_project(self):
+        code = self.tmp / "code"
+        code.mkdir()
+        (code / "a.php").write_text("".join(f"line{n}\n" for n in range(1, 31)))
+        (self.tmp / "secret.php").write_text("outside")
+        snippet = wr.read_snippet(code, "a.php", [10], {})
+        self.assertEqual([n for n, _, _ in snippet], list(range(5, 16)))
+        self.assertEqual([n for n, _, flagged in snippet if flagged], [10])
+        self.assertIsNone(wr.read_snippet(code, "../secret.php", [1], {}))
+
+    def test_html_escapes_code_and_model_text(self):
+        bad = "<script>alert(1)</script>"
+        name = 'x"><img src=x onerror=1>.php'
+        (self.tmp / name).write_text(f"<?php echo '{bad}';\n")
+        item = finding(1, 1, ["CWE-79"], f"XSS {bad}", path=name, evidence=bad, fix=bad, note=bad)
+        item["messages"] = [f"llm-discovery: XSS {bad}: {bad}"]
+        scanner = finding(2, 90, ["CWE-89"], path=name, source=bad, sink=bad)
+        scanner["messages"] = [f"Semgrep: {bad}"]
+        write_scan(self.tmp, [item, scanner], path=name)
+        page = wr.render_page(wr.build_report(self.tmp, self.tmp),
+                              {"id": "a" * 12, "name": bad}, [bad])
+        self.assertNotIn("<script>", page)
+        self.assertNotIn("<img", page)
+        self.assertEqual(page.count("<script"), 1)  # only our own report.js
+        self.assertGreater(page.count("&lt;script&gt;alert(1)&lt;/script&gt;"), 8)
+        self.assertIn("model said, not verified", page)
+        self.assertIn("model suggestion, not verified", page)
+
+    def test_no_fix_shows_nothing(self):
+        page = wr.render_page(self.entries(finding(1, 1, ["CWE-89"])), {"id": "a" * 12, "name": "n"})
+        self.assertNotIn("Suggested fix", page)
+
+
 class HttpTests(TempCase):
     def setUp(self):
         super().setUp()
@@ -274,9 +399,19 @@ class HttpTests(TempCase):
         self.assertEqual(self.request("POST", "/api/upload?name=a.zip", b"not a zip")[0], 400)
         self.assertEqual(self.httpd.store.list(), [])
 
+    def test_report_page_only_for_finished_scans(self):
+        job = self.httpd.store.create("p.zip")
+        write_scan(self.httpd.store.out_dir(job), [finding(1, 1, ["CWE-89"])])
+        self.assertEqual(self.request("GET", f"/jobs/{job}/report")[0], 404)
+        self.httpd.store.set_state(job, "done")
+        status, body = self.request("GET", f"/jobs/{job}/report")
+        self.assertEqual(status, 200)
+        self.assertIn(b"SQL injection", body)
+
     def test_static_cannot_escape(self):
         self.assertEqual(self.request("GET", "/static/../webui.py")[0], 404)
         self.assertEqual(self.request("GET", "/static/app.js")[0], 200)
+        self.assertEqual(self.request("GET", "/static/logo.png")[1][:4], b"\x89PNG")
 
 
 if __name__ == "__main__":

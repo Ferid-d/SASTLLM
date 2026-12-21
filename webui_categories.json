@@ -1,0 +1,21 @@
+{
+  "_help": "Categories of the results page. Edit freely and reload the page. A finding with no CWE goes to Others. Otherwise the first category whose class word is in the model's class name wins, then the first category that lists one of its CWE numbers. Anything left goes to Others.",
+  "categories": [
+    {"name": "SQL injection", "cwe": [89, 564, 943], "classes": ["sql injection", "sqli"]},
+    {"name": "XSS", "cwe": [79, 80], "classes": ["xss", "cross-site scripting"]},
+    {"name": "IDOR / broken access control", "cwe": [264, 269, 284, 285, 425, 639, 862, 863], "classes": ["access control", "idor", "insecure direct object reference"]},
+    {"name": "Command injection", "cwe": [77, 78], "classes": ["command injection"]},
+    {"name": "Path traversal", "cwe": [22, 23, 35, 36, 73], "classes": ["path traversal", "directory traversal"]},
+    {"name": "File inclusion (LFI/RFI)", "cwe": [98], "classes": ["file inclusion", "lfi", "rfi"]},
+    {"name": "SSRF", "cwe": [918], "classes": ["ssrf", "server-side request forgery"]},
+    {"name": "CSRF", "cwe": [352], "classes": ["csrf", "cross-site request forgery"]},
+    {"name": "Authentication and session", "cwe": [287, 288, 306, 307, 384, 521, 613, 620, 640], "classes": ["authentication", "session fixation", "session management"]},
+    {"name": "Cryptography", "cwe": [295, 312, 319, 326, 327, 328, 330, 338, 347, 759, 760, 916], "classes": ["weak crypto", "weak hash", "weak password"]},
+    {"name": "Hard-coded secrets", "cwe": [259, 321, 798], "classes": ["hardcoded secret", "hard-coded secret", "hardcoded password", "hardcoded credential"]},
+    {"name": "File upload", "cwe": [434], "classes": ["file upload"]},
+    {"name": "Open redirect", "cwe": [601], "classes": ["open redirect"]},
+    {"name": "XXE", "cwe": [611, 776], "classes": ["xxe", "xml external entity"]},
+    {"name": "Deserialization", "cwe": [502], "classes": ["deserialization", "object injection"]},
+    {"name": "Others", "cwe": [], "classes": ["clickjacking", "information disclosure"]}
+  ]
+}
