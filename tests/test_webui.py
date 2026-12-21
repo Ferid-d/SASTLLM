@@ -639,5 +639,70 @@ class ViewerHttpTests(TempCase):
         self.assertIn(f'href="/jobs/{self.job}/file?path=a.php#L2"><code>a.php</code></a>', page)
 
 
+# Loads the real app.js with stand-in page elements and fills the Final Verdict table.
+TABLE_DOM = r"""
+const fs = require("fs"), vm = require("vm");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const el = () => ({ children: [], textContent: "", addEventListener() {},
+  appendChild(c) { this.children.push(c); return c; }, append(...c) { this.children.push(...c); },
+  replaceChildren(...c) { this.children = c; } });
+const rows = [];
+const body = { ...el(), replaceChildren() { rows.length = 0; }, insertRow() {
+  const cells = []; rows.push(cells);
+  return { insertCell() { const c = el(); cells.push(c); return c; } };
+} };
+const elements = { verdicts: { tBodies: [body] } };
+const context = {
+  document: { getElementById: (id) => elements[id] || (elements[id] = el()), createElement: () => el() },
+  window: { addEventListener() {} }, location: { hash: "" },
+  fetch: () => new Promise(() => {}), setTimeout() {}, clearTimeout() {}, encodeURIComponent,
+};
+vm.runInNewContext(fs.readFileSync(input.script, "utf8"), context);
+context.fillVerdictTable(input.job, input.rows);
+const link = (c) => c.children.length ? { text: c.children[0].textContent, href: c.children[0].href } : null;
+process.stdout.write(JSON.stringify(rows.map((c) => ({ file: link(c[0]), line: link(c[3]) }))));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run app.js")
+class VerdictTableLinkTests(TempCase):
+    def test_links_open_the_viewer_at_the_row_line(self):
+        httpd = webui.make_server(0, self.tmp / "jobs")
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        job = httpd.store.create("p.zip")
+        httpd.store.set_state(job, "done")
+        names = {"sub dir/a&b#1?.php": 12, "login.php": 3}
+        for name in names:
+            path = httpd.store.code_dir(job) / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("x\n" * 20)
+        rows = [{"file": n, "verdict": "HIGH", "source": "LLM", "line": line, "evidence": "x"}
+                for n, line in names.items()]
+        rows.append({"file": "login.php", "verdict": "REVIEW", "source": "LLM", "line": None, "evidence": ""})
+        run = subprocess.run(["node", "-e", TABLE_DOM], capture_output=True, text=True, timeout=30,
+                             input=json.dumps({"script": str(ROOT / "webui_static" / "app.js"),
+                                               "job": job, "rows": rows}))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        table = json.loads(run.stdout)
+        for row, (name, line) in zip(table, names.items()):
+            with self.subTest(file=name):
+                url = f"/jobs/{job}/file?path={quote(name, safe='')}&from=table#L{line}"
+                self.assertEqual(row["file"], {"text": name, "href": url})
+                self.assertEqual(row["line"], {"text": str(line), "href": url})
+                conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+                self.addCleanup(conn.close)
+                conn.request("GET", url.split("#")[0])
+                res = conn.getresponse()
+                page = res.read().decode()
+                self.assertEqual(res.status, 200)
+                self.assertIn(f'<span id="L{line}"', page)  # the line the link jumps to
+                self.assertIn(f'href="/#job/{job}">&larr; Back to results', page)
+        # a row without a line: the file opens at the top and the line cell has no link
+        self.assertNotIn("#L", table[2]["file"]["href"])
+        self.assertIsNone(table[2]["line"])
+
+
 if __name__ == "__main__":
     unittest.main()

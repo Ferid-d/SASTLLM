@@ -131,7 +131,7 @@ function sourceKind(source) {
   return tools.length > 1 ? "both" : "llm";
 }
 
-function drawDashboard(results) {
+function drawDashboard(jobId, results) {
   const verdicts = Object.entries(results.counts);
   const count = (v) => results.counts[v] || 0;
   $("n-files").textContent = verdicts.reduce((sum, [, n]) => sum + n, 0);
@@ -156,16 +156,29 @@ function drawDashboard(results) {
   $("source-donut").replaceChildren(donut(sources, "files"));
   $("source-legend").replaceChildren(...sources.map((item) => legendItem(...item)));
 
+  fillVerdictTable(jobId, results.rows);
+}
+
+// A link to the file viewer, at the line this table row is about.
+function viewerLink(jobId, row, text) {
+  const link = make("a", "file", text);
+  const line = row.line ? `#L${row.line}` : "";
+  link.href = `/jobs/${jobId}/file?path=${encodeURIComponent(row.file)}&from=table${line}`;
+  return link;
+}
+
+function fillVerdictTable(jobId, rows) {
   const body = $("verdicts").tBodies[0];
   body.replaceChildren();
-  for (const r of results.rows) {
+  for (const r of rows) {
     const row = body.insertRow();
-    cell(row, r.file, "code");
+    cell(row, "", "code").appendChild(viewerLink(jobId, r, r.file));
     const badge = make("span", `badge v-${r.verdict}`);
     badge.append(make("span", "swatch"), make("span", "", r.verdict));
     row.insertCell().appendChild(badge);
     cell(row, r.source);
-    cell(row, r.line);
+    const lineCell = cell(row, "");
+    if (r.line) lineCell.appendChild(viewerLink(jobId, r, r.line));
     cell(row, r.evidence, "code");
   }
 }
@@ -180,7 +193,7 @@ async function showResults(id) {
   $("warnings").replaceChildren(...warnings.map((text) => make("li", "", text)));
   $("warnings").hidden = warnings.length === 0;
   if (!results) return;
-  drawDashboard(results);
+  drawDashboard(id, results);
   const date = results.date ? `Scan date: ${results.date}` : "";
   $("job-state").dataset.scan = [date, results.model ? `Model: ${results.model}` : ""]
     .filter(Boolean).join(" · ");

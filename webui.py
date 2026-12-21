@@ -513,8 +513,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._report_page(parts[1])
         # /jobs/<id>/file?path=... shows one uploaded file, /jobs/<id>/raw downloads it
         if len(parts) == 3 and parts[0] == "jobs" and parts[2] in ("file", "raw"):
-            rel = (parse_qs(u.query).get("path") or [""])[0]
-            return self._file(parts[1], rel, download=parts[2] == "raw")
+            query = parse_qs(u.query)
+            rel = (query.get("path") or [""])[0]
+            return self._file(parts[1], rel, download=parts[2] == "raw",
+                              from_table=query.get("from") == ["table"])
         # /api/jobs/<id>[/results|/download/<f>]
         if len(parts) >= 3 and parts[0] == "api" and parts[1] == "jobs":
             job_id = self._job_from(parts)
@@ -647,7 +649,7 @@ class Handler(BaseHTTPRequestHandler):
     def _html(self, page, code=200):
         self._send(code, page.encode("utf-8", "replace"), "text/html; charset=utf-8")
 
-    def _file(self, job_id, rel, download):
+    def _file(self, job_id, rel, download, from_table=False):
         try:
             code_dir = self.store.code_dir(job_id)
         except ValueError:
@@ -656,7 +658,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.store.exists(job_id) or not code_dir.is_dir() or not any(code_dir.iterdir()):
             return self._html(webui_viewer.message_page("File not available", webui_viewer.DELETED), 404)
         done = self.store.meta(job_id).get("state") == "done"
-        back = f"/jobs/{job_id}/report" if done else f"/#job/{job_id}"
+        back = f"/jobs/{job_id}/report" if done and not from_table else f"/#job/{job_id}"
         try:
             path = webui_viewer.resolve_file(code_dir, rel)
         except webui_viewer.ViewError as e:

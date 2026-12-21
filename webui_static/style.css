@@ -147,7 +147,7 @@ code { font-family: ui-monospace, monospace; font-size: 13px; }
 .label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 11px; font-weight: 700; }
 .more { margin-left: 6px; color: var(--accent); font-size: 13px; font-weight: 500; }
 .lower { margin-top: 14px; }
-.where a.file { color: var(--accent); }
+.where a.file, td a.file { color: var(--accent); }
 
 /* file viewer */
 .wide-window { max-width: 1500px; }
