@@ -145,4 +145,5 @@ code { font-family: ui-monospace, monospace; font-size: 13px; }
 .source .no { display: inline-block; width: 52px; padding-right: 12px; text-align: right; color: #8c88a0; user-select: none; }
 .claim { padding: 10px 14px; border-left: 3px solid var(--line); background: var(--panel); border-radius: 0 8px 8px 0; font-size: 14px; }
 .label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 11px; font-weight: 700; }
+.more { margin-left: 6px; color: var(--accent); font-size: 13px; font-weight: 500; }
 .lower { margin-top: 14px; }

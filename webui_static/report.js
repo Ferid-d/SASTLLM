@@ -21,12 +21,24 @@ function apply() {
       lower.hidden = matches === 0;
       lower.open = filtering && matches > 0;  // a match must not stay folded away
     }
+    // the header counts the cards of this section as they are now, not the totals
+    const below = lower ? lower.querySelectorAll(".finding:not([hidden])").length : 0;
+    section.querySelector(".count").textContent = visible - below;
+    const more = section.querySelector(".more");
+    if (more) {
+      more.textContent = `(+${below} lower priority)`;
+      more.hidden = below === 0;
+    }
     section.hidden = filtering && visible === 0;
     total += visible;
   }
   document.getElementById("shown").textContent = filtering ? `${total} finding(s) match` : "";
 }
 
+for (const more of document.querySelectorAll(".more")) {
+  // the link scrolls to the folded area; open it so the cards are there to see
+  more.addEventListener("click", () => { more.closest(".category").querySelector(".lower").open = true; });
+}
 verdict.addEventListener("change", apply);
 search.addEventListener("input", apply);
 apply();  // the browser may keep the old values after a reload

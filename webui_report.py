@@ -337,11 +337,13 @@ def render_page(report, job, warnings=()):
             '<span class="hint" id="shown"></span>', '</div>']
 
     for name, (main, lower) in groups.items():
+        more = (f' <a class="more" href="#{_slug(name)}-lower">(+{len(lower)} lower priority)</a>'
+                if lower else "")
         out.append(f'<section class="card category" id="{_slug(name)}">'
-                   f'<h2>{esc(name)} <span class="count">{len(main)}</span></h2>')
+                   f'<h2>{esc(name)} <span class="count">{len(main)}</span>{more}</h2>')
         out += [_finding_html(e) for e in main]
         if lower:
-            out.append(f'<details class="lower"><summary>Lower priority ({len(lower)})</summary>')
+            out.append(f'<details class="lower" id="{_slug(name)}-lower"><summary>Lower priority</summary>')
             out += [_finding_html(e) for e in lower]
             out.append("</details>")
         out.append("</section>")

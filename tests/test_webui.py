@@ -6,8 +6,10 @@ Run (from the repo root): python3 -I tests/test_webui.py -v
 """
 import http.client
 import json
+import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -358,6 +360,97 @@ class ReportTests(TempCase):
     def test_no_fix_shows_nothing(self):
         page = wr.render_page(self.entries(finding(1, 1, ["CWE-89"])), {"id": "a" * 12, "name": "n"})
         self.assertNotIn("Suggested fix", page)
+
+
+# Just enough of a browser page for report.js: it runs the real script over the
+# sections and cards of a rendered page, applies filters and reads the headers back.
+FAKE_DOM = r"""
+const fs = require("fs");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const el = () => ({ value: "", textContent: "", hidden: false, open: false,
+                    handlers: {}, addEventListener(type, f) { this.handlers[type] = f; } });
+const ids = { verdict: el(), search: el(), shown: el() };
+const sections = input.sections.map((s) => {
+  const cards = s.cards.map((c) => ({ ...el(), dataset: { verdict: c.verdict, file: c.file }, low: c.low }));
+  const low = cards.filter((c) => c.low);
+  const lower = low.length ? { ...el(), querySelectorAll: () => low.filter((c) => !c.hidden) } : null;
+  const count = { ...el(), textContent: s.count };
+  const more = low.length ? { ...el(), textContent: s.more, closest: () => section } : null;
+  const section = { ...el(), name: s.name, cards, lower, count, more,
+    querySelectorAll: () => cards,
+    querySelector: (q) => ({ ".lower": lower, ".count": count, ".more": more })[q] };
+  return section;
+});
+global.document = {
+  getElementById: (id) => ids[id],
+  querySelectorAll: (q) => q === ".category" ? sections : sections.map((s) => s.more).filter(Boolean),
+};
+eval(fs.readFileSync(input.script, "utf8"));
+const results = input.filters.map(([verdict, search]) => {
+  ids.verdict.value = verdict; ids.search.value = search; ids.verdict.handlers.change();
+  return sections.map((s) => ({ name: s.name, header: Number(s.count.textContent),
+    more: s.more && !s.more.hidden ? s.more.textContent : "",
+    main: s.cards.filter((c) => !c.low && !c.hidden).length,
+    low: s.cards.filter((c) => c.low && !c.hidden).length }));
+});
+process.stdout.write(JSON.stringify(results));
+"""
+
+
+class HeaderCountTests(TempCase):
+    """A category header must say how many cards its section shows, in every category."""
+
+    def sections(self):
+        # one or two findings shown and one or two lower ones in several categories
+        findings = []
+        for i, (cwe, verdict) in enumerate([
+                ("CWE-22", "REAL"), ("CWE-22", "UNCERTAIN"), ("CWE-22", "UNCERTAIN"),
+                ("CWE-89", "REAL"), ("CWE-89", "REAL"), ("CWE-79", "UNCERTAIN"),
+                ("CWE-918", "REAL"), ("CWE-12345", "UNCERTAIN")]):
+            findings.append(finding(i + 1, 10 * (i + 1), [cwe], verdict=verdict))
+        write_scan(self.tmp, findings)
+        page = wr.render_page(wr.build_report(self.tmp, self.tmp), {"id": "a" * 12, "name": "n"})
+        out = []
+        for block in page.split('<section class="card category"')[1:]:
+            block = block.split("</section>")[0]
+            name, count = re.search(r'<h2>(.*?) <span class="count">(\d+)</span>', block).groups()
+            more = re.search(r'<a class="more"[^>]*>(.*?)</a>', block)
+            main, _, lower = block.partition('<details class="lower"')
+            cards = [{"verdict": v, "file": f, "low": low}
+                     for part, low in ((main, False), (lower, True))
+                     for v, f in re.findall(r'data-verdict="(\w+)" data-file="([^"]*)"', part)]
+            out.append({"name": name, "count": count, "more": more.group(1) if more else "",
+                        "cards": cards})
+        return out
+
+    def test_header_counts_match_the_cards(self):
+        sections = self.sections()
+        self.assertEqual(len(sections), 16)
+        for s in sections:
+            with self.subTest(category=s["name"]):
+                low = sum(c["low"] for c in s["cards"])
+                self.assertEqual(int(s["count"]), len(s["cards"]) - low)
+                self.assertEqual(s["more"], f"(+{low} lower priority)" if low else "")
+        traversal = next(s for s in sections if s["name"] == "Path traversal")
+        self.assertEqual((traversal["count"], traversal["more"]), ("1", "(+2 lower priority)"))
+
+    @unittest.skipUnless(shutil.which("node"), "needs node to run report.js")
+    def test_header_counts_follow_the_filters(self):
+        filters = [["", ""], ["SCANNER_REAL", ""], ["SCANNER_UNCERTAIN", ""], ["", "nothing"], ["", ""]]
+        run = subprocess.run(
+            ["node", "-e", FAKE_DOM], capture_output=True, text=True, timeout=30,
+            input=json.dumps({"script": str(ROOT / "webui_static" / "report.js"),
+                              "sections": self.sections(), "filters": filters}))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        results = json.loads(run.stdout)
+        for wanted, sections in zip(filters, results):
+            for s in sections:
+                with self.subTest(filter=wanted, category=s["name"]):
+                    self.assertEqual(s["header"], s["main"])
+                    self.assertEqual(s["more"], f"(+{s['low']} lower priority)" if s["low"] else "")
+        traversal = [next(s for s in r if s["name"] == "Path traversal") for r in results]
+        self.assertEqual([(s["header"], s["low"]) for s in traversal],
+                         [(1, 2), (1, 0), (0, 2), (0, 0), (1, 2)])
 
 
 class HttpTests(TempCase):
