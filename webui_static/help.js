@@ -70,10 +70,42 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip(); });
   window.addEventListener("scroll", hideTip, true);
 
-  // showModal keeps keyboard focus inside the panel, closes it on Esc and gives
-  // focus back to the button afterwards
-  byId("help-open").addEventListener("click", () => { hideTip(); dialog.showModal(); });
-  byId("help-close").addEventListener("click", () => dialog.close());
+  // showModal keeps keyboard focus inside the panel. Every way of closing goes
+  // through closePanel, so the way out is animated and focus returns to the icon.
+  const SLIDE_MS = 270;  // the same as in style.css
+  const opener = byId("help-open");
+  let closing = null;  // timer while the panel slides out
+  let pressedOutside = false;
+
+  function finishClose() {
+    clearTimeout(closing);
+    closing = null;
+    dialog.classList.remove("closing");
+    if (dialog.open) dialog.close();
+    opener.focus({ preventScroll: true });
+  }
+
+  function closePanel() {
+    if (closing) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return finishClose();
+    dialog.classList.add("closing");
+    closing = setTimeout(finishClose, SLIDE_MS);
+  }
+
+  // a click on the dimmed page: the dialog is its target, left of the panel itself
+  const outside = (e) => e.target === dialog && e.clientX < dialog.getBoundingClientRect().left;
+
+  opener.addEventListener("click", () => { hideTip(); dialog.showModal(); });
+  byId("help-close").addEventListener("click", closePanel);
+  // both ends must be outside, so selecting text and letting go there does not close it
+  dialog.addEventListener("mousedown", (e) => { pressedOutside = outside(e); });
+  dialog.addEventListener("click", (e) => { if (pressedOutside && outside(e)) closePanel(); });
+  dialog.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); closePanel(); }
+  });
+  dialog.addEventListener("cancel", (e) => { e.preventDefault(); closePanel(); });
+  // should the browser close it on its own, leave nothing half done behind
+  dialog.addEventListener("close", () => { if (closing) finishClose(); });
 
   fetch("/static/help.json")
     .then((res) => res.json())

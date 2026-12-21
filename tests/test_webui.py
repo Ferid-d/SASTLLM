@@ -716,11 +716,19 @@ const el = (tag) => ({ tag, children: [], textContent: "", hidden: false, style:
   appendChild(c) { this.children.push(c); return c; }, replaceChildren(...c) { this.children = c; },
   setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } });
 const ids = {};
-const dialog = () => Object.assign(el("dialog"), { showModal() { log.push("open"); }, close() { log.push("close"); } });
+const classes = new Set();
+const dialog = () => Object.assign(el("dialog"), { open: false,
+  classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) },
+  showModal() { this.open = true; log.push("open"); }, close() { this.open = false; log.push("close"); },
+  getBoundingClientRect: () => ({ left: 560 }) });
+const timers = [];
+let reducedMotion = false;
 const context = {
   document: { getElementById: (id) => ids[id] || (ids[id] = id === "help" ? dialog() : el(id)),
               createElement: el, addEventListener: (type, f) => { events[type] = f; } },
-  window: { innerWidth: 1000, innerHeight: 700, addEventListener() {} },
+  window: { innerWidth: 1000, innerHeight: 700, addEventListener() {},
+            matchMedia: () => ({ matches: reducedMotion }) },
+  setTimeout: (f, ms) => timers.push({ f, ms }), clearTimeout() {},
   fetch: (url) => { log.push("fetch " + url); return Promise.resolve({ json: () => Promise.resolve(input.data) }); },
 };
 context.document.getElementById("tip").hidden = true;
@@ -729,15 +737,43 @@ setImmediate(() => {
   const bold = [], plain = [];
   const walk = (n) => { (n.tag === "strong" ? bold : plain).push(n.textContent); n.children.forEach(walk); };
   ids["help-body"].children.forEach(walk);
-  ids["help-open"].handlers.click();
-  ids["help-close"].handlers.click();
+  const panel = ids.help, opener = ids["help-open"];
+  opener.focus = () => log.push("focus icon");
+  const esc = { key: "Escape", prevented: false, preventDefault() { this.prevented = true; } };
+  const click = (downX, upX, target) => {
+    panel.handlers.mousedown({ target, clientX: downX }); panel.handlers.click({ target, clientX: upX });
+  };
+  // one way of closing: what happened at once, and what after the slide-out timer
+  const closeBy = (act) => {
+    opener.handlers.click();
+    const start = log.length, from = timers.length;
+    act();
+    const atOnce = { log: log.slice(start), closing: classes.has("closing"), open: panel.open };
+    const waits = timers.slice(from);
+    waits.forEach((t) => t.f());
+    return { atOnce, delays: waits.map((t) => t.ms), log: log.slice(start),
+             closing: classes.has("closing"), open: panel.open };
+  };
+  const ways = {
+    button: closeBy(() => ids["help-close"].handlers.click()),
+    escape: closeBy(() => panel.handlers.keydown(esc)),
+    twice: closeBy(() => { panel.handlers.keydown(esc); ids["help-close"].handlers.click(); }),
+    dim: closeBy(() => click(100, 100, panel)),
+  };
+  opener.handlers.click();
+  click(700, 700, panel);       // the panel's own padding
+  click(700, 100, panel);       // text selected inside, mouse released outside
+  click(100, 100, el("li"));    // something in the panel
+  const stayedOpen = panel.open && !classes.has("closing") && timers.length === 4;
+  reducedMotion = true;
+  ways.reduced = closeBy(() => ids["help-close"].handlers.click());
   const target = el("li");
   Object.assign(target, { closest: () => target, matches: () => true, getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 20 }) });
   target.dataset.verdictTip = "REVIEW";
   events.focusin({ target });
   const focused = { text: ids.tip.textContent, shown: !ids.tip.hidden, described: target.attrs["aria-describedby"] };
   events.keydown({ key: "Escape" });
-  process.stdout.write(JSON.stringify({ bold, plain: plain.join(""), log, focused,
+  process.stdout.write(JSON.stringify({ bold, plain: plain.join(""), log, focused, ways, stayedOpen, escPrevented: esc.prevented,
     afterEscape: ids.tip.hidden, title: ids["help-title"].textContent }));
 });
 """
@@ -772,10 +808,41 @@ class HelpPanelTests(unittest.TestCase):
                 self.assertIn(name, got["bold"])
         self.assertNotIn("**", got["plain"])
         self.assertEqual(got["title"], "What do the results mean?")
-        self.assertEqual(got["log"], ["fetch /static/help.json", "open", "close"])
+        self.assertEqual(got["log"][0], "fetch /static/help.json")
+        for way in ("button", "escape", "twice", "dim"):
+            with self.subTest(closed_by=way):
+                w = got["ways"][way]
+                # first the slide-out runs while the panel is still open, then it closes
+                self.assertEqual(w["atOnce"], {"log": [], "closing": True, "open": True})
+                self.assertEqual(w["delays"], [270])
+                self.assertEqual((w["log"], w["closing"], w["open"]), (["close", "focus icon"], False, False))
+        self.assertTrue(got["stayedOpen"])
+        self.assertTrue(got["escPrevented"])  # or the browser would close it without the slide
+        reduced = got["ways"]["reduced"]
+        self.assertEqual(reduced["atOnce"], {"log": ["close", "focus icon"], "closing": False, "open": False})
+        self.assertEqual(reduced["delays"], [])
         self.assertEqual(got["focused"], {"text": "Only the AI model found it, and the evidence line exists "
                                           "in the file. Check it by hand.", "shown": True, "described": "tip"})
         self.assertTrue(got["afterEscape"])
+
+    def test_icon_sits_in_the_scans_panel_and_is_sharp(self):
+        head = self.html[self.html.index('<div class="side-head">'):self.html.index('<ul id="jobs">')]
+        for part in ('class="logo"', "<h2>Scans</h2>", 'id="help-open"'):
+            self.assertIn(part, head)
+        self.assertNotIn("help-open", self.html[:self.html.index("</header>")])
+        css = (self.STATIC / "style.css").read_text()
+        self.assertRegex(css, r"\.icon-button \{[^}]*width: 80px")
+        shown = int(re.search(r'src="/static/help.png" width="(\d+)"', head).group(1))
+        pixels = int.from_bytes((self.STATIC / "help.png").read_bytes()[16:20], "big")
+        self.assertGreaterEqual(pixels, 3 * shown)  # enough for high density screens
+
+    def test_animation_length_and_reduced_motion(self):
+        css = (self.STATIC / "style.css").read_text()
+        times = {int(t) for t in re.findall(r"animation: (?:help|dim)-(?:in|out) (\d+)ms", css)}
+        self.assertEqual(times, {270})
+        self.assertIn("SLIDE_MS = 270", (self.STATIC / "help.js").read_text())
+        reduced = css[css.index("@media (prefers-reduced-motion: reduce)"):]
+        self.assertIn("animation: none", reduced[:reduced.index("\n}")])
 
     def test_icon_and_panel_are_keyboard_accessible(self):
         button = re.search(r'<button [^>]*id="help-open"[^>]*>', self.html).group(0)
