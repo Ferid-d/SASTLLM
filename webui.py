@@ -306,6 +306,24 @@ class JobStore:
                                  "created": time.time(), "state": "new"})
         return job_id
 
+    def clone(self, job_id):
+        """A fresh "new" job with a copy of this job's code, for scanning it again.
+        meta.json comes last, so a half copied job is never listed or scanned."""
+        old = self.meta(job_id)
+        new_id = uuid.uuid4().hex[:12]
+        d = self.job_dir(new_id)
+        try:
+            (d / "out").mkdir(parents=True)
+            shutil.copytree(self.code_dir(job_id), d / "code", symlinks=True)
+            meta = {"id": new_id, "name": old["name"], "created": time.time(), "state": "new"}
+            if "extracted" in old:
+                meta["extracted"] = old["extracted"]
+            self.write_meta(new_id, meta)
+        except BaseException:
+            self.delete(new_id)
+            raise
+        return new_id
+
     def code_dir(self, job_id):
         return self.job_dir(job_id) / "code"
 
@@ -367,27 +385,45 @@ class Runner:
         self._stop_requested = False
 
     def start(self, job_id, cmd=None, allow_remote=False):
+        """Start a scan and return the id of the job it runs in. A job that was
+        already used keeps its results: the scan runs in a new copy of it."""
         if self.remote and not allow_remote:  # checked here, so no caller can skip it
             raise ConsentNeeded(f"confirm that the code may be sent to {self.remote['host']}")
         with self.lock:
             if self.current is not None:
                 raise RuntimeError("a scan is already running")
-            code = self.store.code_dir(job_id)
-            argv = cmd if cmd is not None else build_scan_cmd(code, self.store.out_dir(job_id), self.remote)
-            with open(self.store.log_path(job_id), "wb") as log:
-                # Its own process group, so Stop also reaches Semgrep and Gitleaks.
-                self.proc = subprocess.Popen(
-                    argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                    cwd=str(ROOT), env=scan_env(self.store.job_dir(job_id), self.remote),
-                    start_new_session=True)
-            self.current = job_id
-            self._stop_requested = False
-            self.store.set_state(job_id, "running", started=time.time(), ended=None,
-                                 remote=public_remote(self.remote),
-                                 returncode=None, code_files=len(discovery.list_files(
-                                     code, self.store.out_dir(job_id))))
-            self.thread = threading.Thread(target=self._wait, args=(job_id, self.proc), daemon=True)
-            self.thread.start()
+            clone = None
+            if self.store.meta(job_id)["state"] != "new":
+                job_id = clone = self.store.clone(job_id)
+            try:
+                self._launch(job_id, cmd)
+            except BaseException:
+                if self.proc is not None:  # started, but its state could not be saved
+                    self._signal(self.proc, signal.SIGKILL)
+                    self.proc.wait()
+                self.proc = self.current = None
+                if clone:
+                    self.store.delete(clone)
+                raise
+        return job_id
+
+    def _launch(self, job_id, cmd):
+        code = self.store.code_dir(job_id)
+        argv = cmd if cmd is not None else build_scan_cmd(code, self.store.out_dir(job_id), self.remote)
+        with open(self.store.log_path(job_id), "wb") as log:
+            # Its own process group, so Stop also reaches Semgrep and Gitleaks.
+            self.proc = subprocess.Popen(
+                argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                cwd=str(ROOT), env=scan_env(self.store.job_dir(job_id), self.remote),
+                start_new_session=True)
+        self.current = job_id
+        self._stop_requested = False
+        self.store.set_state(job_id, "running", started=time.time(), ended=None,
+                             remote=public_remote(self.remote),
+                             returncode=None, code_files=len(discovery.list_files(
+                                 code, self.store.out_dir(job_id))))
+        self.thread = threading.Thread(target=self._wait, args=(job_id, self.proc), daemon=True)
+        self.thread.start()
 
     def _wait(self, job_id, proc):
         rc = proc.wait()
@@ -642,11 +678,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _start(self, job_id, query):
         try:
-            self.runner.start(job_id, allow_remote=query.get("allow_remote") == ["1"])
+            job_id = self.runner.start(job_id, allow_remote=query.get("allow_remote") == ["1"])
         except ConsentNeeded as e:
             return self._err(400, str(e))
         except RuntimeError as e:
             return self._err(409, str(e))
+        except OSError as e:  # for example a full disk while the code is copied
+            return self._err(500, f"the scan could not be started: {e}")
         return self._json({"job": self.store.meta(job_id)})
 
     def _stop(self, job_id):

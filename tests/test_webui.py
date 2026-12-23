@@ -17,6 +17,7 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -171,6 +172,81 @@ class RunnerTests(TempCase):
         self.assertEqual((self.store.out_dir(job) / "report.md").read_text(), "partial")
         self.runner.delete(job)
         self.assertFalse(self.store.exists(job))
+
+    def used_job(self, state="done"):
+        """A job that was scanned before -> (id, every file in it with its content)."""
+        job = self.store.create("p.zip")
+        (self.store.code_dir(job) / "sub").mkdir()
+        (self.store.code_dir(job) / "sub" / "a.php").write_text("<?php echo 1;")
+        (self.store.out_dir(job) / "report.md").write_text("old report")
+        self.store.log_path(job).write_text("old log")
+        self.store.set_state(job, state, started=1, ended=2)
+        return job, self.files(job)
+
+    def files(self, job):
+        d = self.store.job_dir(job)
+        return {str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*") if p.is_file()}
+
+    def fake_cmd(self, mode="ok"):
+        return mock.patch.object(webui, "build_scan_cmd", lambda code, out, remote=None: [
+            sys.executable, str(self.script), str(out), mode])
+
+    def test_scan_again_runs_in_a_new_job(self):
+        for state in ("done", "failed", "stopped", "interrupted"):
+            with self.subTest(state=state), self.fake_cmd():
+                old, before = self.used_job(state)
+                new = self.runner.start(old)
+                self.finished()
+                self.assertNotEqual(new, old)
+                self.assertEqual(self.files(old), before)
+                self.assertEqual((self.store.code_dir(new) / "sub" / "a.php").read_text(), "<?php echo 1;")
+                self.assertEqual((self.store.out_dir(new) / "report.md").read_text(), "done")
+                meta = self.store.meta(new)
+                self.assertEqual((meta["id"], meta["name"], meta["state"]), (new, "p.zip", "done"))
+
+    def test_first_scan_uses_the_job_itself(self):
+        job = self.store.create("p.zip")
+        with self.fake_cmd():
+            self.assertEqual(self.runner.start(job), job)
+        self.finished()
+        self.assertEqual(len(self.store.list()), 1)
+
+    def test_refused_scan_again_makes_no_copy(self):
+        old, before = self.used_job()
+        needs_consent = webui.Runner(self.store, {"host": "h"})
+        with mock.patch.object(self.store, "clone") as clone:
+            with self.assertRaises(webui.ConsentNeeded):
+                needs_consent.start(old)
+            self.start("slow")
+            with self.assertRaisesRegex(RuntimeError, "already running"):
+                self.runner.start(old)
+        clone.assert_not_called()
+        self.assertEqual(self.files(old), before)
+
+    def test_failed_start_removes_the_copy(self):
+        old, before = self.used_job()
+        real_popen, started = subprocess.Popen, []
+
+        def popen(*args, **kwargs):
+            started.append(real_popen(*args, **kwargs))
+            return started[-1]
+
+        for what in (mock.patch.object(webui.subprocess, "Popen", side_effect=OSError("no")),
+                     mock.patch.object(webui.shutil, "copytree", side_effect=OSError("disk full")),
+                     mock.patch.object(self.store, "set_state", side_effect=OSError("disk full"))):
+            with what, self.fake_cmd("slow"), self.assertRaises(OSError):
+                self.runner.start(old)
+            self.assertEqual([p.name for p in self.store.root.iterdir()], [old])
+            self.assertIsNone(self.runner.current)
+        with mock.patch.object(webui.subprocess, "Popen", popen), self.fake_cmd("slow"), \
+                mock.patch.object(self.store, "set_state", side_effect=OSError("disk full")), \
+                self.assertRaises(OSError):
+            self.runner.start(old)
+        self.assertIsNotNone(started[0].returncode)  # the process did not outlive its job
+        self.assertEqual(self.files(old), before)
+        with self.fake_cmd():
+            self.runner.start(old)  # and the next try works
+        self.finished()
 
     def test_restart_marks_running_job_interrupted(self):
         job = self.store.create("p.zip")
@@ -492,6 +568,23 @@ class HttpTests(TempCase):
         self.assertTrue((self.httpd.store.code_dir(job) / "index.php").is_file())
         self.assertEqual(self.request("POST", f"/api/jobs/{job}/delete")[0], 200)
         self.assertFalse(self.httpd.store.job_dir(job).exists())
+
+    def test_scan_again_answers_with_the_new_job(self):
+        store = self.httpd.store
+        old = store.create("p.zip")
+        store.set_state(old, "done")
+        harmless = [sys.executable, "-c", "pass"]
+        with mock.patch.object(webui, "build_scan_cmd", lambda *a: harmless):
+            status, body = self.request("POST", f"/api/jobs/{old}/start")
+        self.httpd.runner.thread.join(20)
+        self.assertEqual(status, 200, body)
+        new = json.loads(body)["job"]["id"]
+        self.assertEqual({j["id"] for j in store.list()}, {old, new})
+        self.assertNotEqual(old, new)
+        with mock.patch.object(webui.shutil, "copytree", side_effect=OSError("disk full")):
+            status, body = self.request("POST", f"/api/jobs/{old}/start")
+        self.assertEqual(status, 500)
+        self.assertIn(b"disk full", body)
 
     def test_bad_upload_leaves_no_job(self):
         self.assertEqual(self.request("POST", "/api/upload?name=a.zip", b"not a zip")[0], 400)

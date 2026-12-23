@@ -7,6 +7,7 @@ let maxZip = 0;
 let resultsFor = "";  // job id whose results table is already drawn
 let generation = 0;   // drops answers that arrive after the page moved on
 let sidebarShown = "";
+let starting = false;  // a start request is on its way (copying the code can take a moment)
 let remote = null;    // the server's remote model settings, or null for the local model
 
 // The verdicts the report counts as vulnerable; the other ones are listed but not counted.
@@ -250,7 +251,7 @@ async function showJob(id) {
   $("start").hidden = running;
   $("consent").hidden = running || !remote;
   if (remote) $("consent-text").textContent = remoteText(remote);
-  $("start").disabled = Boolean(list.running) || Boolean(remote && !$("allow-remote").checked);
+  $("start").disabled = starting || Boolean(list.running) || Boolean(remote && !$("allow-remote").checked);
   $("start").textContent = job.state === "new" ? "Start scan" : "Scan again";
   $("start").classList.toggle("primary", job.state !== "done");
   $("open-findings").hidden = !d.category_page;
@@ -309,14 +310,18 @@ async function action(name) {
   if (name === "delete" && !confirm("Delete this job, its uploaded code and its results?")) return;
   showError("");
   $(name).disabled = true;
+  if (name === "start") starting = true;
   try {
     const consent = name === "start" && remote && $("allow-remote").checked ? "?allow_remote=1" : "";
-    await api(`/api/jobs/${id}/${name}${consent}`, { method: "POST" });
+    const { job } = await api(`/api/jobs/${id}/${name}${consent}`, { method: "POST" });
     if (name === "start") $("allow-remote").checked = false;  // every scan is confirmed again
+    // "Scan again" runs in a new job, so the old results stay: show the new one
+    if (name === "start" && job.id !== id && jobId() === id) location.hash = `#job/${job.id}`;
     if (name === "delete") location.hash = "";
   } catch (e) {
     showError(e.message);
   }
+  if (name === "start") starting = false;
   $(name).disabled = false;
   refresh();
 }
