@@ -141,11 +141,15 @@ pre { margin: 12px 0 0; padding: 14px; overflow-x: auto; border-radius: 10px; ba
 .report h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .tag { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink-2); font-size: 13px; text-decoration: none; }
-a.tag:hover { background: var(--soft); }
+button.tag { font-weight: 400; }
+button.tag:hover { background: var(--soft); }
+button.tag[aria-pressed="true"] { color: #fff; background: var(--accent); border-color: var(--accent); }
+button.link { padding: 0; border: 0; border-radius: 4px; color: var(--accent); background: none; }
+#showing { padding: 0 6px; overflow-wrap: anywhere; }
 .tag.empty { opacity: .5; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; position: sticky; top: 0; z-index: 1; }
 .filters select, .filters input { margin-left: 6px; padding: 7px 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px; }
-.category { scroll-margin-top: 90px; }
+.category, .lower { scroll-margin-top: 90px; }
 .count { display: inline-block; min-width: 30px; margin-left: 6px; padding: 1px 9px; border-radius: 9px; background: var(--soft); color: var(--accent); font-size: 14px; text-align: center; }
 .finding { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .where { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); font-size: 13px; }

@@ -460,38 +460,79 @@ class ReportTests(TempCase):
 FAKE_DOM = r"""
 const fs = require("fs");
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
-const el = () => ({ value: "", textContent: "", hidden: false, open: false,
+const calls = [];
+const el = (name) => ({ value: "", textContent: "", hidden: false, open: false, attrs: {},
+                    setAttribute(k, v) { this.attrs[k] = v; },
+                    scrollIntoView() { calls.push("scroll " + name); }, focus() { calls.push("focus " + name); },
                     handlers: {}, addEventListener(type, f) { this.handlers[type] = f; } });
-const ids = { verdict: el(), search: el(), shown: el() };
+const ids = {};
+for (const id of ["verdict", "search", "shown", "showing", "showing-text", "show-all", "filters"]) ids[id] = el(id);
+const chips = input.chips.map((c) => ({ ...el("chip " + c.category), dataset: c }));
+// the address bar with its history
+const urls = ["/jobs/x/report" + (input.hash || "")];
+const events = {};
+global.location = { pathname: "/jobs/x/report", search: "",
+                    get hash() { const u = urls[urls.length - 1]; return u.includes("#") ? u.slice(u.indexOf("#")) : ""; } };
+global.history = { pushState: (state, title, url) => urls.push(url) };
+global.window = { addEventListener: (type, f) => { events[type] = f; } };
 const sections = input.sections.map((s) => {
   const cards = s.cards.map((c) => ({ ...el(), dataset: { verdict: c.verdict, file: c.file }, low: c.low }));
   const low = cards.filter((c) => c.low);
-  const lower = low.length ? { ...el(), querySelectorAll: () => low.filter((c) => !c.hidden) } : null;
+  const lower = low.length ? { ...el("lower"), querySelectorAll: () => low.filter((c) => !c.hidden) } : null;
   const count = { ...el(), textContent: s.count };
   const more = low.length ? { ...el(), textContent: s.more, closest: () => section } : null;
-  const section = { ...el(), name: s.name, cards, lower, count, more,
+  const section = { ...el(), id: s.id, name: s.name, cards, lower, count, more,
     querySelectorAll: () => cards,
     querySelector: (q) => ({ ".lower": lower, ".count": count, ".more": more })[q] };
   return section;
 });
 global.document = {
   getElementById: (id) => ids[id],
-  querySelectorAll: (q) => q === ".category" ? sections : sections.map((s) => s.more).filter(Boolean),
+  querySelectorAll: (q) => q === "button.tag" ? chips : q === ".category" ? sections : sections.map((s) => s.more).filter(Boolean),
 };
 eval(fs.readFileSync(input.script, "utf8"));
-const results = input.filters.map(([verdict, search]) => {
-  ids.verdict.value = verdict; ids.search.value = search; ids.verdict.handlers.change();
-  return sections.map((s) => ({ name: s.name, header: Number(s.count.textContent),
+const state = () => sections.map((s) => ({ name: s.name, header: Number(s.count.textContent),
     more: s.more && !s.more.hidden ? s.more.textContent : "",
     main: s.cards.filter((c) => !c.low && !c.hidden).length,
-    low: s.cards.filter((c) => c.low && !c.hidden).length }));
-});
-process.stdout.write(JSON.stringify(results));
+    low: s.cards.filter((c) => c.low && !c.hidden).length, hidden: s.hidden, open: Boolean(s.lower && s.lower.open) }));
+const filter = (verdict, search) => {
+  ids.verdict.value = verdict; ids.search.value = search; ids.verdict.handlers.change();
+};
+if (input.filters) {
+  process.stdout.write(JSON.stringify(input.filters.map((f) => { filter(...f); return state(); })));
+} else {
+  const act = {
+    load() {}, filter, chip: (category) => chips.find((c) => c.dataset.category === category).handlers.click(),
+    back() { urls.pop(); events.hashchange(); }, all: () => ids["show-all"].handlers.click(),
+    more: (name) => sections.find((s) => s.name === name).more.handlers.click({ preventDefault() { calls.push("prevented"); } }),
+  };
+  process.stdout.write(JSON.stringify(input.steps.map(([name, ...args]) => {
+    calls.length = 0;
+    act[name](...args);
+    return { sections: state().filter((s) => !s.hidden), hash: location.hash, calls: [...calls],
+             pressed: chips.filter((c) => c.attrs["aria-pressed"] === "true").map((c) => c.dataset.category),
+             line: ids.showing.hidden ? "" : ids["showing-text"].textContent, shown: ids.shown.textContent };
+  })));
+}
 """
 
 
 class HeaderCountTests(TempCase):
     """A category header must say how many cards its section shows, in every category."""
+
+    def chips(self):
+        return [{"category": c, "name": n} for c, n in
+                re.findall(r'<button type="button" class="tag" data-category="([^"]*)"(?: data-name="([^"]*)")?', self.page)]
+
+    def run_steps(self, steps, hash=""):
+        """Runs report.js on the page -> what it shows after each step."""
+        sections = self.sections()
+        run = subprocess.run(
+            ["node", "-e", FAKE_DOM], capture_output=True, text=True, timeout=30,
+            input=json.dumps({"script": str(ROOT / "webui_static" / "report.js"), "sections": sections,
+                              "chips": self.chips(), "steps": steps, "hash": hash}))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
 
     def sections(self):
         # one or two findings shown and one or two lower ones in several categories
@@ -503,8 +544,10 @@ class HeaderCountTests(TempCase):
             findings.append(finding(i + 1, 10 * (i + 1), [cwe], verdict=verdict))
         write_scan(self.tmp, findings)
         page = wr.render_page(wr.build_report(self.tmp, self.tmp), {"id": "a" * 12, "name": "n"})
+        self.page = page
         out = []
         for block in page.split('<section class="card category"')[1:]:
+            section_id = re.match(r' id="([^"]+)"', block).group(1)
             block = block.split("</section>")[0]
             name, count = re.search(r'<h2>(.*?) <span class="count">(\d+)</span>', block).groups()
             more = re.search(r'<a class="more"[^>]*>(.*?)</a>', block)
@@ -512,7 +555,7 @@ class HeaderCountTests(TempCase):
             cards = [{"verdict": v, "file": f, "low": low}
                      for part, low in ((main, False), (lower, True))
                      for v, f in re.findall(r'data-verdict="(\w+)" data-file="([^"]*)"', part)]
-            out.append({"name": name, "count": count, "more": more.group(1) if more else "",
+            out.append({"id": section_id, "name": name, "count": count, "more": more.group(1) if more else "",
                         "cards": cards})
         return out
 
@@ -533,7 +576,7 @@ class HeaderCountTests(TempCase):
         run = subprocess.run(
             ["node", "-e", FAKE_DOM], capture_output=True, text=True, timeout=30,
             input=json.dumps({"script": str(ROOT / "webui_static" / "report.js"),
-                              "sections": self.sections(), "filters": filters}))
+                              "sections": self.sections(), "chips": self.chips(), "filters": filters}))
         self.assertEqual(run.returncode, 0, run.stderr)
         results = json.loads(run.stdout)
         for wanted, sections in zip(filters, results):
@@ -544,6 +587,61 @@ class HeaderCountTests(TempCase):
         traversal = [next(s for s in r if s["name"] == "Path traversal") for r in results]
         self.assertEqual([(s["header"], s["low"]) for s in traversal],
                          [(1, 2), (1, 0), (0, 2), (0, 0), (1, 2)])
+
+
+    def test_chips_with_findings_are_buttons(self):
+        self.sections()
+        self.assertEqual([c["category"] for c in self.chips()],
+                         ["", "sql-injection", "xss", "path-traversal", "ssrf", "others"])
+        self.assertIn('data-category="" aria-pressed="true">All</button>', self.page)
+        self.assertIn('<span class="tag empty">CSRF <b>0</b></span>', self.page)
+
+    def test_category_names_that_look_alike_get_their_own_address(self):
+        self.assertEqual(wr._slugs(["A B", "a+b", "A/B", "\u0416"]),
+                         {"A B": "a-b", "a+b": "a-b-2", "A/B": "a-b-3", "\u0416": "category"})
+
+    @unittest.skipUnless(shutil.which("node"), "needs node to run report.js")
+    def test_category_filter(self):
+        got = self.run_steps([
+            ["load"], ["chip", "path-traversal"], ["chip", "sql-injection"], ["back"],
+            ["chip", "path-traversal"], ["chip", "xss"], ["chip", ""], ["back"], ["all"]])
+        names = [[s["name"] for s in g["sections"]] for g in got]
+        path, sql, xss = ["Path traversal"], ["SQL injection"], ["XSS"]
+        self.assertEqual(len(names[0]), 16)
+        self.assertEqual(names[1:], [path, sql, path, names[0], xss, names[0], xss, names[0]])
+        self.assertEqual([g["hash"] for g in got], [
+            "", "#category=path-traversal", "#category=sql-injection", "#category=path-traversal", "",
+            "#category=xss", "", "#category=xss", ""])
+        for g in got:
+            self.assertEqual(g["pressed"], [g["hash"].removeprefix("#category=")])
+            self.assertFalse(any(s["open"] for s in g["sections"]))  # lower priority stays folded
+        self.assertEqual((got[1]["sections"][0]["header"], got[1]["sections"][0]["more"]),
+                         (1, "(+2 lower priority)"))
+        self.assertEqual([g["line"] for g in got[:3]], [
+            "", "Showing: Path traversal (1 + 2 lower priority).", "Showing: SQL injection (2)."])
+        self.assertEqual([g["calls"] for g in got[:5]], [[], ["scroll filters"], ["scroll filters"], [], []])
+        self.assertEqual(got[8]["calls"], ["focus chip "])
+
+    @unittest.skipUnless(shutil.which("node"), "needs node to run report.js")
+    def test_category_works_with_the_other_filters_and_a_shared_link(self):
+        got = self.run_steps([
+            ["load"], ["filter", "SCANNER_UNCERTAIN", ""], ["filter", "", "nothing"],
+            ["filter", "SCANNER_REAL", "a.p"], ["chip", "path-traversal"], ["all"], ["more", "Path traversal"]],
+            hash="#category=path-traversal")
+        self.assertEqual([[(s["name"], s["header"], s["low"]) for s in g["sections"]] for g in got[:5]], [
+            [("Path traversal", 1, 2)], [("Path traversal", 0, 2)], [], [("Path traversal", 1, 0)],
+            [("SQL injection", 2, 0), ("Path traversal", 1, 0), ("SSRF", 1, 0)]])
+        self.assertEqual([g["line"] for g in got[:6]], [
+            "Showing: Path traversal (1 + 2 lower priority).",
+            "Showing: Path traversal, SCANNER_UNCERTAIN (0 + 2 lower priority).",
+            'Showing: Path traversal, file name "nothing" (0).',
+            'Showing: Path traversal, SCANNER_REAL, file name "a.p" (1).',
+            'Showing: all categories, SCANNER_REAL, file name "a.p" (4).', ""])
+        self.assertEqual((got[1]["shown"], len(got[5]["sections"])), ("2 finding(s) match", 16))
+        self.assertEqual((got[6]["calls"], got[6]["hash"]), (["prevented", "scroll lower"], ""))
+        for bad in ("#category=nope", "#category=csrf", "#category=", "#cat-xss", "#category=%"):
+            with self.subTest(hash=bad):
+                self.assertEqual(len(self.run_steps([["load"]], hash=bad)[0]["sections"]), 16)
 
 
 class HttpTests(TempCase):

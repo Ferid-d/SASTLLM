@@ -283,7 +283,20 @@ def _finding_html(e, job_id):
 
 
 def _slug(name):
-    return "cat-" + re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "category"
+
+
+def _slugs(names):
+    """{name: slug} for ids and #category=...; the category file is editable, so two
+    names may give the same slug."""
+    slugs = {}
+    for name in names:
+        slug = base = _slug(name)
+        number = 2
+        while slug in slugs.values():
+            slug, number = f"{base}-{number}", number + 1
+        slugs[name] = slug
+    return slugs
 
 
 def render_page(report, job, warnings=()):
@@ -292,6 +305,7 @@ def render_page(report, job, warnings=()):
     groups = {name: ([], []) for name in report["categories"]}
     for e in entries:
         groups[e["category"]][0 if e["verdict"] in MAIN else 1].append(e)
+    slugs = _slugs(groups)
     per_verdict = {v: sum(1 for e in entries if e["verdict"] == v) for v in MAIN + LOWER}
     job_link = f'/#job/{esc(job["id"])}'
 
@@ -323,11 +337,15 @@ def render_page(report, job, warnings=()):
     out += ['</p>', '<h4>Files by verdict</h4>', '<p class="tags">']
     out += [f'<span class="tag">{badge(v)} <b>{esc(report["file_counts"].get(v, 0))}</b></span>'
             for v in VERDICTS]
-    out += ['</p>', '<h4>Findings by category</h4>', '<p class="tags">']
+    out += ['</p>', '<h4 id="by-category">Findings by category</h4>',
+            '<p class="tags" role="group" aria-labelledby="by-category">',
+            '<button type="button" class="tag" data-category="" aria-pressed="true">All</button>']
     for name, (main, lower) in groups.items():
         extra = f' <small>+{len(lower)} lower</small>' if lower else ""
-        out.append(f'<a class="tag{"" if main or lower else " empty"}" href="#{_slug(name)}">'
-                   f'{esc(name)} <b>{len(main)}</b>{extra}</a>')
+        inside = f'{esc(name)} <b>{len(main)}</b>{extra}'
+        out.append(f'<button type="button" class="tag" data-category="{slugs[name]}" data-name="{esc(name)}" '
+                   f'aria-pressed="false">{inside}</button>' if main or lower
+                   else f'<span class="tag empty">{inside}</span>')
     out += ['</p>']
     if report["dismissed"]:
         out.append(f'<p class="hint">Not listed: {report["dismissed"]} scanner finding(s) the model '
@@ -337,20 +355,22 @@ def render_page(report, job, warnings=()):
                    '(for example, the evidence line is not in the code). They are in report.md.</p>')
     out += ['<p class="hint">LLM-assisted. Review each finding before you act on it.</p>', '</div>']
 
-    out += ['<div class="card filters">', '<label>Verdict <select id="verdict"><option value="">All</option>']
+    out += ['<div class="card filters" id="filters">', '<label>Verdict <select id="verdict"><option value="">All</option>']
     out += [f'<option value="{v}">{v}</option>' for v in MAIN + LOWER]
     out += ['</select></label>',
             '<label>File name <input id="search" type="search" placeholder="e.g. login.php"></label>',
-            '<span class="hint" id="shown"></span>', '</div>']
+            '<span class="hint" id="shown"></span>', '</div>',
+            '<p class="hint" id="showing" hidden><span id="showing-text" role="status"></span> '
+            '<button type="button" class="link" id="show-all">Show all</button></p>']
 
     for name, (main, lower) in groups.items():
-        more = (f' <a class="more" href="#{_slug(name)}-lower">(+{len(lower)} lower priority)</a>'
+        more = (f' <a class="more" href="#cat-{slugs[name]}-lower">(+{len(lower)} lower priority)</a>'
                 if lower else "")
-        out.append(f'<section class="card category" id="{_slug(name)}">'
+        out.append(f'<section class="card category" id="cat-{slugs[name]}">'
                    f'<h2>{esc(name)} <span class="count">{len(main)}</span>{more}</h2>')
         out += [_finding_html(e, job["id"]) for e in main]
         if lower:
-            out.append(f'<details class="lower" id="{_slug(name)}-lower"><summary>Lower priority</summary>')
+            out.append(f'<details class="lower" id="cat-{slugs[name]}-lower"><summary>Lower priority</summary>')
             out += [_finding_html(e, job["id"]) for e in lower]
             out.append("</details>")
         out.append("</section>")
