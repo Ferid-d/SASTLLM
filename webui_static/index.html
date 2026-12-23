@@ -15,7 +15,7 @@
         <p class="eyebrow">SASTLLM</p>
         <h1 id="title">PHP Code Scan</h1>
       </div>
-      <a class="button primary" href="#"><span aria-hidden="true">+</span> New Scan</a>
+      <a class="button primary" id="new-scan" href="#"><span aria-hidden="true">+</span> New Scan</a>
     </header>
 
     <div class="panel">
@@ -132,6 +132,15 @@
       <button type="button" id="help-close" aria-label="Close">&times;</button>
     </div>
     <div id="help-body"></div>
+  </dialog>
+  <dialog id="confirm" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-name confirm-text">
+    <h2 id="confirm-title">Delete this scan?</h2>
+    <p id="confirm-name"></p>
+    <p id="confirm-text">The uploaded code and all results of this scan will be deleted. This cannot be undone.</p>
+    <div class="confirm-buttons">
+      <button type="button" id="confirm-cancel" autofocus>Cancel</button>
+      <button type="button" id="confirm-delete">Delete</button>
+    </div>
   </dialog>
   <div id="tip" role="tooltip" hidden></div>
   <script src="/static/app.js"></script>

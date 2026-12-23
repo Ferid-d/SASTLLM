@@ -254,6 +254,20 @@ class RunnerTests(TempCase):
         webui.Runner(webui.JobStore(self.tmp / "jobs")).reconcile_startup()
         self.assertEqual(self.store.meta(job)["state"], "interrupted")
 
+    def test_restart_keeps_every_job(self):
+        jobs = {}
+        for state in ("new", "running", "done", "failed", "stopped", "interrupted"):
+            job, _ = self.used_job(state)
+            jobs[job] = self.files(job)
+        for _ in range(2):
+            store = webui.JobStore(self.tmp / "jobs")
+            webui.Runner(store).reconcile_startup()
+        self.assertEqual({j["id"] for j in store.list()}, set(jobs))
+        for job, before in jobs.items():
+            after = self.files(job)
+            before.pop("meta.json"), after.pop("meta.json")  # "running" becomes "interrupted"
+            self.assertEqual(after, before)
+
     def test_scan_command(self):
         cmd = webui.build_scan_cmd("/c", "/o")
         self.assertEqual(cmd[1:], [str(ROOT / "sastllm.py"), "/c", "--combine",
@@ -796,6 +810,101 @@ class VerdictTableLinkTests(TempCase):
         # a row without a line: the file opens at the top and the line cell has no link
         self.assertNotIn("#L", table[2]["file"]["href"])
         self.assertIsNone(table[2]["line"])
+
+
+# Runs app.js with stand-in elements and works the delete buttons and their box.
+DELETE_DOM = r"""
+const fs = require("fs"), vm = require("vm");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const posts = [];
+let focused = null;
+const el = (id) => ({ id, children: [], textContent: "", dataset: {}, attrs: {}, handlers: {}, hidden: false,
+  classList: { toggle() {} }, addEventListener(type, f) { this.handlers[type] = f; },
+  setAttribute(k, v) { this.attrs[k] = v; }, focus() { focused = this.id; },
+  appendChild(c) { this.children.push(c); return c; }, append(...c) { this.children.push(...c); },
+  replaceChildren(...c) { this.children = c; } });
+const ids = { confirm: Object.assign(el("confirm"), { open: false, showModal() { this.open = true; },
+  close() { this.open = false; this.handlers.close(); },
+  getBoundingClientRect: () => ({ left: 100, right: 500, top: 100, bottom: 300 }) }) };
+const context = {
+  document: { getElementById: (id) => ids[id] || (ids[id] = el(id)), createElement: (tag) => el(tag), body: el("body") },
+  window: { addEventListener() {} }, location: { hash: `#job/${input.jobs[0].id}` },
+  setTimeout() {}, clearTimeout() {}, encodeURIComponent,
+  fetch: (url, options) => {
+    if (options && options.method === "POST") posts.push(url);
+    const data = url === "/api/jobs" ? { jobs: input.jobs, running: input.jobs[1].id }
+                                     : { job: input.jobs[0], log_tail: "" };
+    return Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+  },
+};
+vm.runInNewContext(fs.readFileSync(input.script, "utf8"), context);
+const settle = () => new Promise((done) => setTimeout(done, 20));
+(async () => {
+  await settle();
+  const box = ids.confirm, out = {};
+  const x = (i) => ids.jobs.children[i].children[1];
+  const click = (downX, upX) => {
+    box.handlers.mousedown({ target: box, clientX: downX, clientY: 200 });
+    box.handlers.click({ target: box, clientX: upX, clientY: 200 });
+  };
+  out.label = [x(0).attrs["aria-label"], x(0).dataset.tip, x(0).type];
+  x(1).handlers.click();
+  out.running = { open: box.open, error: ids.error.textContent };
+  x(0).handlers.click();
+  out.asked = { open: box.open, focused, name: ids["confirm-name"].textContent, error: ids.error.textContent };
+  ids["confirm-cancel"].handlers.click();
+  out.cancel = box.open;
+  ids.delete.handlers.click();
+  out.button = box.open;
+  click(200, 200); click(200, 20);  // inside; pressed inside and let go outside
+  out.inside = box.open;
+  click(20, 20);
+  out.dim = box.open;
+  x(0).handlers.click();
+  box.close();                      // what the browser does on Esc
+  await ids["confirm-delete"].handlers.click();  // nothing is asked any more
+  await settle();
+  out.before = [...posts];
+  x(0).handlers.click();
+  await ids["confirm-delete"].handlers.click();
+  await settle();
+  Object.assign(out, { posts, open: box.open, hash: context.location.hash, after: focused });
+  process.stdout.write(JSON.stringify(out));
+})();
+"""
+
+
+class DeleteBoxTests(unittest.TestCase):
+    STATIC = ROOT / "webui_static"
+
+    @unittest.skipUnless(shutil.which("node"), "needs node to run app.js")
+    def test_only_the_delete_button_deletes(self):
+        done, running = "a" * 12, "b" * 12
+        jobs = [{"id": done, "name": "<b>shop</b>.zip", "created": 1, "state": "stopped"},
+                {"id": running, "name": "q.zip", "created": 1, "state": "running"}]
+        run = subprocess.run(["node", "-e", DELETE_DOM], capture_output=True, text=True, timeout=30,
+                             input=json.dumps({"script": str(self.STATIC / "app.js"), "jobs": jobs}))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        got = json.loads(run.stdout)
+        self.assertEqual(got["label"], ["Delete this scan", "Delete this scan", "button"])
+        self.assertFalse(got["running"]["open"])
+        self.assertIn("Stop it first", got["running"]["error"])
+        self.assertEqual((got["asked"]["open"], got["asked"]["focused"], got["asked"]["error"]),
+                         (True, "confirm-cancel", ""))
+        self.assertTrue(got["asked"]["name"].startswith("<b>shop</b>.zip ("))
+        self.assertEqual([got[k] for k in ("cancel", "button", "inside", "dim")], [False, True, True, False])
+        self.assertEqual(got["before"], [])
+        self.assertEqual(got["posts"], [f"/api/jobs/{done}/delete"])
+        self.assertEqual((got["open"], got["hash"], got["after"]), (False, "", "new-scan"))
+
+    def test_box_says_what_is_deleted(self):
+        html = (self.STATIC / "index.html").read_text()
+        box = html[html.index('<dialog id="confirm"'):]
+        box = box[:box.index("</dialog>")]
+        for part in ("uploaded code and all results", "cannot be undone", ">Cancel</button>", ">Delete</button>",
+                     'aria-labelledby="confirm-title"', 'id="confirm-cancel" autofocus'):
+            self.assertIn(part, box)
+        self.assertNotRegex((self.STATIC / "app.js").read_text(), r"\bconfirm\(")  # no browser popup
 
 
 # Runs help.js with stand-in elements: what it renders and how it reacts.

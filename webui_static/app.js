@@ -7,6 +7,9 @@ let maxZip = 0;
 let resultsFor = "";  // job id whose results table is already drawn
 let generation = 0;   // drops answers that arrive after the page moved on
 let sidebarShown = "";
+let openJob = null;   // the job shown on the page
+let asked = null;     // the job the confirmation box is about
+let pressedDim = false;
 let starting = false;  // a start request is on its way (copying the code can take a moment)
 let remote = null;    // the server's remote model settings, or null for the local model
 
@@ -72,8 +75,13 @@ function showSidebar(data) {
     link.href = `#job/${job.id}`;
     if (job.id === current) link.setAttribute("aria-current", "page");
     link.appendChild(make("small", "", `${new Date(job.created * 1000).toLocaleDateString()} · ${job.state}`));
+    const x = make("button", "delete-x", "\u00d7");
+    x.type = "button";
+    x.setAttribute("aria-label", "Delete this scan");
+    x.dataset.tip = "Delete this scan";
+    x.addEventListener("click", () => askDelete(job));
     const li = make("li");
-    li.appendChild(link);
+    li.append(link, x);
     return li;
   }));
 }
@@ -232,6 +240,7 @@ async function showJob(id) {
   if (gen !== generation) return;
   const job = d.job;
   const running = job.state === "running";
+  openJob = job;
   $("title").textContent = job.name;
   showSidebar(list);
 
@@ -305,9 +314,42 @@ async function refresh() {
   if (gen === generation) timer = setTimeout(refresh, 2000);
 }
 
+function askDelete(job) {
+  if (job.state === "running") {
+    showError("This scan is running. Stop it first, then delete it.");
+    return;
+  }
+  showError("");
+  asked = job;
+  // the date tells scans of the same upload apart
+  $("confirm-name").textContent = `${job.name} (${new Date(job.created * 1000).toLocaleString()})`;
+  $("confirm").showModal();
+  $("confirm-cancel").focus();
+}
+
+async function deleteAsked() {
+  const job = asked;
+  $("confirm").close();
+  if (!job) return;
+  try {
+    await api(`/api/jobs/${job.id}/delete`, { method: "POST" });
+    $("new-scan").focus();  // the button that opened the box is about to go
+    if (jobId() === job.id) location.hash = "";
+  } catch (e) {
+    showError(e.message);
+  }
+  refresh();
+}
+
+// a click on the dimmed page has the dialog as its target, outside its own box
+function onDim(event) {
+  const box = $("confirm").getBoundingClientRect();
+  return event.target === $("confirm") && (event.clientX < box.left || event.clientX > box.right ||
+                                           event.clientY < box.top || event.clientY > box.bottom);
+}
+
 async function action(name) {
   const id = jobId();
-  if (name === "delete" && !confirm("Delete this job, its uploaded code and its results?")) return;
   showError("");
   $(name).disabled = true;
   if (name === "start") starting = true;
@@ -317,7 +359,6 @@ async function action(name) {
     if (name === "start") $("allow-remote").checked = false;  // every scan is confirmed again
     // "Scan again" runs in a new job, so the old results stay: show the new one
     if (name === "start" && job.id !== id && jobId() === id) location.hash = `#job/${job.id}`;
-    if (name === "delete") location.hash = "";
   } catch (e) {
     showError(e.message);
   }
@@ -347,9 +388,19 @@ $("upload").addEventListener("submit", async (event) => {
   $("upload-status").textContent = "";
 });
 
-for (const name of ["start", "stop", "delete"]) $(name).addEventListener("click", () => action(name));
+for (const name of ["start", "stop"]) $(name).addEventListener("click", () => action(name));
+$("delete").addEventListener("click", () => {
+  if (openJob && openJob.id === jobId()) askDelete(openJob);
+});
+// Esc closes a modal dialog by itself; only the Delete button deletes
+$("confirm-cancel").addEventListener("click", () => $("confirm").close());
+$("confirm-delete").addEventListener("click", deleteAsked);
+$("confirm").addEventListener("mousedown", (event) => { pressedDim = onDim(event); });
+$("confirm").addEventListener("click", (event) => { if (pressedDim && onDim(event)) $("confirm").close(); });
+$("confirm").addEventListener("close", () => { asked = null; });
 $("allow-remote").addEventListener("change", () => refresh());
 window.addEventListener("hashchange", () => {
+  openJob = null;
   showError("");
   resultsFor = "";
   $("allow-remote").checked = false;  // consent is for one job only

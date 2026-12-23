@@ -69,6 +69,7 @@
 
   document.addEventListener("mouseover", (e) => showTip(e.target));
   document.addEventListener("mouseout", hideTip);
+  document.addEventListener("click", hideTip);
   // on focus only for keyboard users: a mouse click must not leave a tooltip behind
   document.addEventListener("focusin", (e) => {
     if (e.target.matches && e.target.matches(":focus-visible")) showTip(e.target);
