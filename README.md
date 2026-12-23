@@ -74,15 +74,36 @@ One scan runs at a time and continues across page reloads; stopping the server (
 > not find everything. Only use it for code you are allowed to share, and read the provider's data terms.
 > It costs money per request.
 
-It is off by default. To scan with Claude:
+It is off by default. Each person uses their own API key: for Claude, create one in the [Claude Console](https://platform.claude.com/) (a claude.ai subscription has no API key); for DeepSeek, on the [DeepSeek platform](https://platform.deepseek.com/).
+
+Set the key: run this line alone, paste the key and press Enter. It is not shown or saved in the shell history, and sastllm never writes it to a file, report or log:
+
+```sh
+read -s SASTLLM_API_KEY; export SASTLLM_API_KEY
+```
+
+Python package (Claude only):
 
 ```sh
 pip install -r requirements-remote.txt
-export SASTLLM_API_KEY=...     # read from this variable only; never written to a file, report or log
+```
+
+Scan with Claude:
+
+```sh
 python3 sastllm.py ./project --combine --llm-provider anthropic --allow-remote
 ```
 
-An OpenAI-compatible server (OpenAI, vLLM, llama.cpp and others) is used the same way; `--llm-url` and
+Scan with DeepSeek:
+
+```sh
+python3 sastllm.py ./project --combine --llm-provider openai-compatible --llm-url https://api.deepseek.com --model deepseek-flash --allow-remote
+```
+
+- The model name can change; check the provider's documentation.
+- DeepSeek's servers are outside our control, so use only code you may share.
+
+Another OpenAI-compatible server (OpenAI, vLLM, llama.cpp and others) is used the same way; `--llm-url` and
 `--model` are both required, and the key variable may be left unset for a server without keys:
 
 ```sh
@@ -101,11 +122,24 @@ accept `temperature: 0` and a JSON schema as `response_format`, with a context w
   (default 500) stops the scan, writes a partial report and exits with code 3.
 - A request that Claude declines is answered by its automatic fallback model; such answers are marked.
 - **The measured results below are for the local model only.** They do not apply to a remote model.
+  The DeepSeek path was tested on a small sample, the Claude path only against a fake server.
 
-In the web UI the provider is chosen when the server starts, never in the browser:
-`SASTLLM_API_KEY=... python3 webui.py --llm-provider anthropic` (or `openai-compatible` with `--llm-url` and
-`--model`). Every scan then shows the warning and needs its checkbox ticked, and the server refuses to start
-a scan without it. The key stays in the server's environment and is never sent to the browser.
+For the web UI, set the key in the same terminal first (see above). The provider is chosen when the server starts, never in the browser.
+
+Web UI with Claude:
+
+```sh
+python3 webui.py --llm-provider anthropic
+```
+
+Web UI with DeepSeek:
+
+```sh
+python3 webui.py --llm-provider openai-compatible --llm-url https://api.deepseek.com --model deepseek-flash
+```
+
+Every scan then shows the warning and needs its checkbox ticked, and the server refuses to start a scan
+without it. The key stays in the server's environment and is never sent to the browser.
 
 ## Results
 
